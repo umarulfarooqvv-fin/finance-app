@@ -208,7 +208,7 @@ export function DraftEntries({
                         <div className="mt-0.5 flex items-center gap-1 text-[11px] text-[var(--color-warn)]">
                           <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
                           <span className="truncate">
-                            {!d.duplicateOf.id ? 'Same as another photo' : d.duplicateOf.sure ? 'Already recorded' : 'Maybe already recorded'}: {d.duplicateOf.remarks} · {d.duplicateOf.method || 'no payment'}{clock(d.duplicateOf.ts)}
+                            {!d.duplicateOf.id ? 'Same as another photo' : d.duplicateOf.sure ? 'Already recorded' : 'Maybe already recorded'}: {d.duplicateOf.remarks} · {d.duplicateOf.method || 'no payment'}{d.duplicateOf.ts.slice(0, 10) === d.ts.slice(0, 10) ? clock(d.duplicateOf.ts) : ` · on ${formatDayShort(d.duplicateOf.ts.slice(0, 10)).split(',')[0]}`}
                           </span>
                         </div>
                       ) : adding && !d.auto.add ? (

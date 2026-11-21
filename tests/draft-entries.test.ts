@@ -145,3 +145,73 @@ describe('adding drafts without being asked', () => {
   });
 });
 
+
+/* The real case: a screenshot of several hospital payments, read on 8 Nov.
+   Its other rows were read as 23 Sep; two EMCH rows as 14 Oct, with no time.
+   The EMCH payments were already on file on 23 Sep (₹65 and ₹22, Scapia), and
+   the same-day test never looked there — so both were added a second time. */
+describe('a duplicate whose date was misread', () => {
+  const SHOT = { id: 'shot', ts: '2026-11-08T17:35:41', bytes: 1000 };
+  const scapia = (amount: number, ts: string, remarks: string, method = 'Scapia'): Transaction =>
+    ({ ...tx(amount, ts, remarks), id: `${method}-${amount}-${ts}`, method });
+  const ON_FILE = [
+    scapia(65, '2026-09-23T12:00:00', 'EMCH BAKERY AND COOLBAR [EMS Hospital (Uppa)]'),
+    scapia(22, '2026-09-23T12:00:00', 'EMCH BAKERY AND COOLBAR [EMS Hospital (Uppa)]'),
+  ];
+  const READING = [
+    '23/09/2026 | 200.00 | Fi |  | Fi',
+    '23/09/2026 | 30000.00 | Fi |  | EMS Discharge',
+    '14/10/2026 | 22.00 | Scapia |  | EMCH',
+    '14/10/2026 | 65.00 | Scapia |  | EMCH',
+  ].join('\n');
+
+  it('holds both rows as "maybe already recorded", naming the 23 Sep entries', () => {
+    const d = draftEntries([SHOT], { shot: { text: READING } }, {}, ON_FILE);
+    const emch = d.filter((x) => x.remarks === 'EMCH');
+    expect(emch).toHaveLength(2);
+    for (const r of emch) {
+      expect(r.auto).toEqual({ add: false, why: 'maybe-duplicate' });
+      expect(r.duplicateOf?.ts).toBe('2026-09-23T12:00:00');
+      expect(r.duplicateOf?.sure).toBe(false);
+    }
+  });
+
+  it('does not call the photo’s other rows duplicates', () => {
+    const d = draftEntries([SHOT], { shot: { text: READING } }, {}, ON_FILE);
+    // Read as 23 Sep on a photo of 8 Nov: 46 days, so held for its DATE — not as a duplicate.
+    expect(d.find((x) => x.remarks === 'EMS Discharge')).toMatchObject({ duplicateOf: null, auto: { add: false, why: 'date' } });
+  });
+
+  it('reaches the photo’s day even when that day is too old to date the entry by', () => {
+    // A timed EMCH row: only the photo's other rows (23 Sep, read but not trusted) point at the twin.
+    const text = ['23/09/2026 | 200.00 | Fi |  | Fi', '14/10/2026 09:15 | 65.00 | Scapia |  | EMCH'].join('\n');
+    const d = draftEntries([SHOT], { shot: { text } }, {}, ON_FILE);
+    expect(d.find((x) => x.remarks === 'EMCH')?.auto).toEqual({ add: false, why: 'maybe-duplicate' });
+  });
+
+  it('a row with a time read off the screen keeps the strict, same-day test', () => {
+    // The same tea every morning must not be held every morning.
+    const timed = '14/10/2026 09:15 | 65.00 | Scapia |  | EMCH';
+    const d = draftEntries([SHOT], { shot: { text: timed } }, {}, ON_FILE);
+    expect(d[0]!.auto.add).toBe(true);
+    expect(d[0]!.duplicateOf).toBeNull();
+  });
+
+  it('does not reach across to another card, or past the 45-day window, or a different name', () => {
+    const otherCard = [scapia(65, '2026-09-23T12:00:00', 'EMCH BAKERY', 'Coral')];
+    expect(draftEntries([SHOT], { shot: { text: '14/10/2026 | 65.00 | Scapia |  | EMCH' } }, {}, otherCard)[0]!.auto.add).toBe(true);
+    const longAgo = [scapia(65, '2026-08-01T12:00:00', 'EMCH BAKERY')];
+    expect(draftEntries([SHOT], { shot: { text: '14/10/2026 | 65.00 | Scapia |  | EMCH' } }, {}, longAgo)[0]!.auto.add).toBe(true);
+    const otherName = [scapia(65, '2026-09-23T12:00:00', 'Petrol')];
+    expect(draftEntries([SHOT], { shot: { text: '14/10/2026 | 65.00 | Scapia |  | EMCH' } }, {}, otherName)[0]!.auto.add).toBe(true);
+  });
+
+  it('findTwin: a weak date reaches the day the photo’s other rows are on, even when timed', () => {
+    const t = findTwin(
+      { ts: '2026-10-14T09:15:00', timed: true, amount: 65, method: 'Scapia', remarks: 'EMCH' },
+      [{ id: 'x', ts: '2026-09-23T12:00:00', amount: 65, method: 'Scapia', remarks: 'EMCH BAKERY' }],
+      new Set(['2026-09-23']),
+    );
+    expect(t).toMatchObject({ id: 'x', sure: false });
+  });
+});

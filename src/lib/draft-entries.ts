@@ -5,7 +5,7 @@ import { dateFromReading } from '@/lib/capture-entry';
 import { foldForSearch } from '@/lib/search-text';
 import { validateTransaction } from '@/lib/validation';
 import { joinTags } from '@/lib/user-tags';
-import { dayOf, secondsBetween } from '@/lib/time';
+import { dayOf, daysBetween, secondsBetween } from '@/lib/time';
 import type { BankMethods } from '@/lib/bank-methods';
 import type { Place } from '@/lib/place';
 import type { Instant } from '@/lib/time';
@@ -89,6 +89,10 @@ export type Reading = { text?: string; hidden?: string[] };
 /** Moments closer than this are one payment: a screenshot, then the log. */
 const SAME_MOMENT_SECONDS = 10 * 60;
 
+/** How far from its own date a row with a weak date is compared — the same
+    window a photo's date is believed in (lib/capture-entry). */
+const WIDE_DAYS = 45;
+
 /* An entry written with a date and no time is stored at noon (and a pre-logged
    instalment at midnight). Its time says nothing about when it was paid, so it
    cannot disagree with the photo's. */
@@ -121,6 +125,12 @@ type Known = { id: string | null; ts: Instant; amount: number; method: string; r
 export function findTwin(
   row: { ts: Instant; timed: boolean; amount: number; method: string; remarks: string },
   known: Known[],
+  /**
+   * Days on which the photo's OTHER rows fall. When a row's date is weak — no
+   * time was read, or the photo's other rows sit on another day — a twin is
+   * looked for beyond its own day; see WIDE_DAYS.
+   */
+  photoDays: ReadonlySet<string> = new Set(),
 ): DraftTwin | null {
   let best: { k: Known; sure: boolean; gap: number } | null = null;
   for (const k of known) {
@@ -128,9 +138,27 @@ export function findTwin(
     const gap = Math.abs(secondsBetween(k.ts, row.ts));
     const bothTimed = row.timed && !untimed(k.ts);
     const close = bothTimed && gap <= SAME_MOMENT_SECONDS;
-    if (dayOf(k.ts) !== dayOf(row.ts) && !close) continue;
-
     const otherCard = Boolean(row.method && k.method && row.method !== k.method);
+
+    if (dayOf(k.ts) !== dayOf(row.ts) && !close) {
+      /* A DATE MISREAD is the one way a duplicate escapes the same-day test.
+         A screenshot listing several hospital payments was read as 23 Sep for
+         most rows and 14 Oct for two of them, and those two were added again
+         three weeks after the real ones. So a row whose own date is weak is
+         also compared across WIDE_DAYS — the same window a photo's date is
+         trusted in — but only against an entry with the same amount, the same
+         card (or none named) and a shared word in the name, and only ever as
+         a MAYBE: it is held for a person, never dropped. A row with a time
+         read off the screen keeps the strict test, or the same tea every
+         morning would be held every morning. */
+      const kDay = dayOf(k.ts);
+      const weak = !row.timed || photoDays.has(kDay);
+      const near = Math.abs(daysBetween(kDay, dayOf(row.ts))) <= WIDE_DAYS;
+      if (!(weak && near && !otherCard && sharesWord(row.remarks, k.remarks))) continue;
+      if (!best || (!best.sure && gap < best.gap)) best = { k, sure: false, gap };
+      continue;
+    }
+
     const sure = !otherCard && (close || (!bothTimed && sharesWord(row.remarks, k.remarks)));
     if (!best || (sure && !best.sure) || (sure === best.sure && gap < best.gap)) best = { k, sure, gap };
   }
@@ -158,14 +186,18 @@ export function draftEntries(
     known.push({ id: t.id, ts: t.ts, amount: t.amount, method: t.method, remarks: t.remarks || t.category });
   }
 
-  type Pending = Omit<DraftEntry, 'duplicateOf' | 'auto'> & { timed: boolean; dateDoubtful: boolean };
+  type Pending = Omit<DraftEntry, 'duplicateOf' | 'auto'> & { timed: boolean; dateDoubtful: boolean; photoDays: Set<string> };
   const pending: Pending[] = [];
   for (const c of captures) {
     const r = readings[c.id];
     if (!r?.text) continue;
     const hidden = new Set(r.hidden ?? []);
     const { rows } = parseImport(r.text, { bankMethods });
-    for (const row of rows) {
+    // Every day this photo's rows are read as — AS READ, even where the date is
+    // too old to be trusted for the entry itself, and the hidden rows too: a
+    // row put away still says what day the screenshot is about.
+    const allDays = rows.map((x) => x.day);
+    for (const [i, row] of rows.entries()) {
       if (row.direction !== 'out' || hidden.has(row.raw)) continue;
       const dated = dateFromReading(row.day, row.time, c.ts as Instant);
       const amount = row.amount > 0 ? row.amount : null;
@@ -201,6 +233,8 @@ export function draftEntries(
         // A time printed on the screen, or the photo's own moment that day.
         timed: row.time !== null || dated.ts === c.ts,
         dateDoubtful: dated.dateDoubtful || parroted,
+        // The days of this photo's OTHER rows, not its own.
+        photoDays: new Set(allDays.filter((day, j) => j !== i && day !== row.day && day !== dated.ts.slice(0, 10))),
       });
     }
   }
@@ -210,8 +244,8 @@ export function draftEntries(
   pending.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : a.key < b.key ? -1 : 1));
 
   const out: DraftEntry[] = [];
-  for (const { timed, dateDoubtful, ...d } of pending) {
-    const twin = d.amount == null ? null : findTwin({ ts: d.ts, timed, amount: d.amount, method: d.method, remarks: d.remarks || d.category }, known);
+  for (const { timed, dateDoubtful, photoDays, ...d } of pending) {
+    const twin = d.amount == null ? null : findTwin({ ts: d.ts, timed, amount: d.amount, method: d.method, remarks: d.remarks || d.category }, known, photoDays);
 
     let auto: DraftVerdict;
     if (d.amount == null) auto = { add: false, why: 'no-amount' };
