@@ -1,7 +1,7 @@
 'use client';
 
 import { SelectBox, SelectionControls, useSelection, type ClickMods } from '@/components/ui/selection';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, ArrowRight, CheckCircle2, CircleHelp, CreditCard, FileWarning, Link2,
   Plus, Undo2, Wand2, Wand,
@@ -27,6 +27,8 @@ import { recordSummaryAction } from '@/app/cards/[name]/actions';
 import { billCheck, type BillFigures } from '@/lib/bill-check';
 import { BillCheckPanel } from './bill-check';
 import { StatementPromptCard } from './prompt-card';
+import { FileText, Loader2 } from 'lucide-react';
+import { pdfText, RECONCILE_HANDOFF_KEY, type ReconcileHandoff } from '@/components/statement/pdf-text';
 import { TransactionDialog } from '@/app/transactions/transaction-dialog';
 import { EditEntryButton } from '@/components/entry/entry-editor';
 import { describeMerged, describeStatementLine } from '@/lib/statement-describe';
@@ -102,6 +104,43 @@ export function ReconcileClient({
   const [dateOrder, setDateOrder] = useState<'dmy' | 'mdy'>('dmy');
   const [tolerance, setTolerance] = useState(4);
   const [submitted, setSubmitted] = useState('');
+
+  /* The statement PDF itself, read on the server and dropped into the box —
+     no copying text out of a PDF viewer, which loses spaces and splits rows. */
+  const pdfInput = useRef<HTMLInputElement>(null);
+  const [readingPdf, setReadingPdf] = useState(false);
+  const [locked, setLocked] = useState<{ file: File; error: string } | null>(null);
+  const [pdfPassword, setPdfPassword] = useState('');
+  async function readPdf(file: File, password?: string) {
+    setReadingPdf(true);
+    const r = await pdfText(file, password);
+    setReadingPdf(false);
+    if (pdfInput.current) pdfInput.current.value = '';
+    if (!r.ok) {
+      if (r.locked) setLocked({ file, error: r.error });
+      else notify('error', r.error);
+      return;
+    }
+    setLocked(null);
+    setPdfPassword('');
+    setText(r.text);
+    setSubmitted(r.text);
+    notify('success', `Read ${r.pages} ${r.pages === 1 ? 'page' : 'pages'} of ${file.name}.`);
+  }
+
+  /* A statement handed over from "Check all statements", for this card and
+     this bill: open with it already read. Taken once, then removed. */
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(RECONCILE_HANDOFF_KEY);
+      if (!raw) return;
+      const h = JSON.parse(raw) as ReconcileHandoff;
+      if (h.card !== card || h.cycle !== statementDate) return;
+      sessionStorage.removeItem(RECONCILE_HANDOFF_KEY);
+      setText(h.text);
+      setSubmitted(h.text);
+    } catch { /* no hand-off: an ordinary visit */ }
+  }, [card, statementDate]);
 
   const [links, setLinks] = useState<ManualLink[]>([]);
   const [suggestFor_, setSuggestFor] = useState<number | null>(null);
@@ -442,6 +481,44 @@ export function ReconcileClient({
           read properly, so a running-balance column or a reference number is not mistaken for the
           amount. The text stays in your browser.
         </p>
+
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <input
+            ref={pdfInput}
+            type="file"
+            accept="application/pdf,.pdf"
+            className="hidden"
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) void readPdf(f); }}
+          />
+          <Button type="button" variant="secondary" size="sm" disabled={readingPdf} onClick={() => pdfInput.current?.click()}>
+            {readingPdf ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <FileText className="h-3.5 w-3.5" aria-hidden="true" />}
+            Choose the statement PDF
+          </Button>
+          <a href={`/reconcile/all?card=${encodeURIComponent(card)}`} className="text-xs font-medium text-[var(--color-accent)]">
+            Check many statements at once →
+          </a>
+        </div>
+        {locked ? (
+          <form
+            className="mb-3 flex flex-wrap items-end gap-2 rounded-[var(--radius-field)] border border-[var(--color-warn)] bg-[var(--color-warn-soft)] p-3"
+            onSubmit={(e) => { e.preventDefault(); if (pdfPassword) void readPdf(locked.file, pdfPassword); }}
+          >
+            <label className="flex min-w-[12rem] flex-1 flex-col gap-1 text-xs">
+              <span className="font-medium">{locked.error}</span>
+              <input
+                type="password"
+                autoComplete="off"
+                value={pdfPassword}
+                onChange={(e) => setPdfPassword(e.target.value)}
+                placeholder="The PDF's password"
+                aria-label="PDF password"
+                className={inputClass()}
+              />
+            </label>
+            <Button type="submit" size="sm" disabled={!pdfPassword || readingPdf}>Open</Button>
+            <span className="w-full text-[10px] text-[var(--color-ink-3)]">Used to open this file only — never saved.</span>
+          </form>
+        ) : null}
 
         <StatementPromptCard />
 

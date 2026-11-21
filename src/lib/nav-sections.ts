@@ -195,6 +195,15 @@ export const NAV_SECTIONS: NavSection[] = [
         match: ['/reconcile'],
       },
       {
+        label: 'Check all statements',
+        href: '/reconcile/all',
+        icon: ScanLine,
+        hint: 'Drop in a card’s statement PDFs; every bill is checked against the app',
+        keywords: ['statements', 'pdf', 'batch', 'all', 'year', 'reconcile', 'tally', 'bank',
+                   'compare', 'verify', 'align', 'check'],
+        match: ['/reconcile/all'],
+      },
+      {
         label: 'Import a batch',
         href: '/import',
         icon: Upload,

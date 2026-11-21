@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import { parseStatement, parseStatementSummary } from '@/lib/statement-parse';
 import { EXAMPLE, STATEMENT_PROMPT } from '@/lib/statement-prompt';
 
@@ -361,4 +361,29 @@ test('a date-only cell is still dropped when the row IS in columns', () => {
     dateOrder: 'dmy', assumeYear: 2026,
   });
   assert.equal(r.lines[0]!.description, 'ABDUL MUJEEB MOOZHIKKAL');
+});
+
+describe('Scapia statement lines', () => {
+  const text = [
+    '21-06-2026 · 15:43 Amazon ₹19,630.18 1,963',
+    '22-06-2026 · 19:55 Amazon Refund +₹19,630.18 -1,963',
+    '17-08-2026 · 11:53 AbhiBus ₹1,208.00 60',
+    '10-08-2026 · 03:11 pm Pmr Petroleum ₹228.48',
+    '16-10-2026 · 00:00 Amazon ₹3,449.65 4/6',
+  ].join('\n');
+  const { lines } = parseStatement(text, { dateOrder: 'dmy' });
+
+  it('keeps a name that starts with "am" or "pm" — Amazon is not a time of day', () => {
+    expect(lines[0]).toMatchObject({ description: 'Amazon', amount: 19630.18, direction: 'debit' });
+    expect(lines[4]!.description).toBe('Amazon 4/6');
+  });
+
+  it('drops reward points, grouped or negative, after the amount', () => {
+    expect(lines[1]).toMatchObject({ description: 'Amazon Refund', direction: 'credit' });
+    expect(lines[2]!.description).toBe('AbhiBus');
+  });
+
+  it('still strips a real am/pm time', () => {
+    expect(lines[3]!.description).toBe('Pmr Petroleum');
+  });
 });

@@ -196,6 +196,9 @@ const ACCOUNT_LABEL =
   /\b(?:total\s*(?:amount\s*)?due|minimum\s*(?:amount\s*)?due|available\s*(?:credit\s*)?limit|credit\s*limit|cash\s*limit|statement\s*date|payment\s*due\s*date|due\s*date|billing\s*cycle|new\s*balance|previous\s*balance)\b/i;
 
 /** Only amounts, separators and currency marks — the row under a label line. */
+/** A reward-points figure printed after a row's amount: "60", "1,963", "-1,963". */
+const POINTS = '-?(?:\\d{1,3}(?:,\\d{2,3})+|\\d{1,6})';
+
 const AMOUNTS_ONLY = /^[\s₹rs.,|\d()+-]*$/i;
 
 function isSummaryLine(text: string, prevWasSummary: boolean): boolean {
@@ -390,13 +393,14 @@ export function parseStatement(text: string, opts: ParseOptions = {}): ParseResu
       /* A statement that wraps its rows puts the transaction TIME on its own
          line, which ends up glued to the front of the description once the
          row is stitched back together. It is not part of the merchant name. */
-      .replace(/^\s*[·•]?\s*\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm)?\s*/i, '')
+      .replace(/^\s*[·•]?\s*\d{1,2}:\d{2}(?::\d{2})?(?:\s*(?:am|pm)\b)?\s*/i, '')
       /* The reward-points column some cards print after the amount —
          "AbhiBus ₹1,208.00 60" — is not part of the merchant's name. Only a
          bare number left at the very END, after a row whose amount carried a
          currency mark, so "Malabari Makkani 0" style names are untouched
-         unless they really were followed by points. */
-      .replace(usedToken && /[\u20b9]|rs|inr/i.test(usedToken) && new RegExp(`${usedToken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+\\d{1,6}\\s*$`).test(flat) ? /\s+\d{1,6}\s*$/ : /(?!)/, '')
+         unless they really were followed by points. Points can be grouped
+         ("1,963") and are negative on a refund ("-1,963"). */
+      .replace(usedToken && /[\u20b9]|rs|inr/i.test(usedToken) && new RegExp(`${usedToken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+${POINTS}\\s*$`).test(flat) ? new RegExp(`\\s+${POINTS}\\s*$`) : /(?!)/, '')
       .replace(/\s{2,}/g, ' ')
       .replace(/^[\s,|+-]+|[\s,|+-]+$/g, '')
       .trim();
