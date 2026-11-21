@@ -8,6 +8,7 @@ import { ToastProvider } from '@/components/ui/toast';
 import { PrivacyProvider } from '@/contexts/privacy-context';
 import { CalculatorProvider } from '@/components/calculator/calculator';
 import { EntryEditorProvider } from '@/components/entry/entry-editor';
+import { AppLock } from '@/components/lock/app-lock';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -62,6 +63,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               {/* Bottom padding clears the fixed tab bar on phones. */}
               <main className="min-w-0 flex-1 pb-24 lg:pb-8">{children}</main>
               <VisitTracker />
+              {/* Locks again when left idle, on a device with Face ID turned on. */}
+              <AppLock />
             </div>
             <BottomBar tabs={tabs} />
             </EntryEditorProvider>

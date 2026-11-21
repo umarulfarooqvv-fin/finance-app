@@ -12,6 +12,10 @@ import { bankMethodsFrom } from '@/lib/bank-methods';
 import { ALL_METHODS } from '@/lib/types';
 import { TABS_COOKIE, TABS_MODE_COOKIE } from '@/lib/nav-sections';
 import { TabBarSettings } from './tab-bar-client';
+import { headers } from 'next/headers';
+import { PasskeySettings } from './passkeys-client';
+import { readPasskeys, relyingParty } from '@/lib/passkeys';
+import { relockMinutes } from '@/lib/unlock';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +36,10 @@ export default async function SettingsPage() {
   const tabsMode = jar.get(TABS_MODE_COOKIE)?.value === 'auto' ? 'auto' : 'fixed';
   const needsReview = snap.transactions.filter((t) => t.needsReview).length;
   const cards = snap.cards.map((c) => ({ ...c, color: cardColor(c.slot) }));
+  const { rpId } = relyingParty(await headers());
+  const passkeys = (await readPasskeys()).map((p) => ({
+    id: p.id, name: p.name, createdAt: p.createdAt, lastUsedAt: p.lastUsedAt ?? null, here: p.rpId === rpId,
+  }));
 
   return (
     <Page>
@@ -98,6 +106,16 @@ export default async function SettingsPage() {
           away under More. Saved on this device.
         </p>
         <TabBarSettings current={tabs} mode={tabsMode} />
+      </Panel>
+
+      <Panel className="mt-4 scroll-mt-4" as="section">
+        <span id="face-id" />
+        <SectionTitle>Face ID &amp; fingerprint</SectionTitle>
+        <p className="mb-3 text-xs text-[var(--color-ink-2)]">
+          Unlock with a passkey instead of typing the PIN. The phone checks your face or finger itself &mdash;
+          nothing biometric ever reaches the app, only a one-time signature.
+        </p>
+        <PasskeySettings rows={passkeys} locked={Boolean(process.env.APP_ACCESS_KEY)} minutes={relockMinutes()} />
       </Panel>
 
       <Panel className="mt-4">

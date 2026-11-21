@@ -1,3 +1,8 @@
+import { headers } from 'next/headers';
+import { PasskeyUnlock } from '@/components/lock/passkey-unlock';
+import { readPasskeys, relyingParty } from '@/lib/passkeys';
+import { safeNext } from '@/lib/unlock';
+
 export const dynamic = 'force-dynamic';
 
 /**
@@ -7,9 +12,13 @@ export const dynamic = 'force-dynamic';
 export default async function LockPage({
   searchParams,
 }: {
-  searchParams: Promise<{ e?: string }>;
+  searchParams: Promise<{ e?: string; next?: string }>;
 }) {
-  const { e } = await searchParams;
+  const { e, next: wanted } = await searchParams;
+  const next = safeNext(wanted);
+  // Face ID is offered only where a passkey for this site exists.
+  const { rpId } = relyingParty(await headers());
+  const passkey = Boolean(process.env.APP_ACCESS_KEY) && (await readPasskeys()).some((p) => p.rpId === rpId);
 
   return (
     <div className="grid min-h-dvh place-items-center px-6">
@@ -23,8 +32,11 @@ export default async function LockPage({
             ₹
           </span>
           <h1 className="text-base font-semibold tracking-tight">Finance</h1>
-          <p className="text-xs text-[var(--color-ink-3)]">Enter your PIN to continue</p>
+          <p className="text-xs text-[var(--color-ink-3)]">{passkey ? 'Locked' : 'Enter your PIN to continue'}</p>
         </div>
+
+        {passkey ? <PasskeyUnlock next={next} auto={!e} /> : null}
+        <input type="hidden" name="next" value={next} />
 
         <label htmlFor="pin" className="sr-only">
           PIN
@@ -35,7 +47,7 @@ export default async function LockPage({
           type="password"
           inputMode="numeric"
           autoComplete="current-password"
-          autoFocus
+          autoFocus={!passkey}
           required
           className="num w-full rounded-[var(--radius-field)] border border-[var(--color-line)] bg-[var(--color-canvas)] px-3 py-2.5 text-center text-lg tracking-[0.3em] outline-none focus:border-[var(--color-accent)]"
         />

@@ -1,19 +1,16 @@
 import { NextResponse } from 'next/server';
+import { readPasskeys, relyingParty, setUnlocked } from '@/lib/passkeys';
+import { safeNext } from '@/lib/unlock';
 
 export const dynamic = 'force-dynamic';
 
-/* Exchange the PIN for a session cookie. The derivation must match
-   src/middleware.ts exactly — that file cannot import anything, so the two
-   copies are kept deliberately identical rather than shared. */
+/* Exchange the PIN for a session cookie. The derivation is lib/auth's, which
+   src/proxy.ts repeats (that file cannot import anything).
 
-const COOKIE = 'app_session';
-const YEAR = 60 * 60 * 24 * 365;
-
-async function sessionToken(key: string): Promise<string> {
-  const data = new TextEncoder().encode(`pfm-v3:${key}`);
-  const digest = await crypto.subtle.digest('SHA-256', data);
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
+   The PIN is always the way back in, passkey or not — a phone replaced, a
+   passkey deleted, Face ID failing. On a device that already locks itself
+   when idle, the PIN keeps that switch on while a passkey exists for this
+   site, and turns it off once none does. */
 
 export async function POST(req: Request): Promise<Response> {
   const key = process.env.APP_ACCESS_KEY;
@@ -21,19 +18,20 @@ export async function POST(req: Request): Promise<Response> {
 
   const form = await req.formData().catch(() => null);
   const pin = String(form?.get('pin') ?? '');
+  const next = safeNext(form?.get('next'));
 
   if (pin !== key) {
     // Deliberately vague, and no hint about length or format.
-    return NextResponse.redirect(new URL('/lock?e=1', req.url), 303);
+    const back = new URL('/lock', req.url);
+    back.searchParams.set('e', '1');
+    if (next !== '/') back.searchParams.set('next', next);
+    return NextResponse.redirect(back, 303);
   }
 
-  const res = NextResponse.redirect(new URL('/', req.url), 303);
-  res.cookies.set(COOKIE, await sessionToken(key), {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: true,
-    maxAge: YEAR,
-    path: '/',
-  });
+  const res = NextResponse.redirect(new URL(next, req.url), 303);
+  const relocking = /(?:^|;\s*)app_relock=/.test(req.headers.get('cookie') ?? '');
+  const { rpId } = relyingParty(req.headers);
+  const keep = relocking && (await readPasskeys()).some((p) => p.rpId === rpId);
+  await setUnlocked(res, { relock: keep });
   return res;
 }

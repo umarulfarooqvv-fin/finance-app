@@ -70,6 +70,47 @@ const PUBLIC_EXACT = ['/api/capture', '/api/voice', '/api/share'];
 const COOKIE = 'app_session';
 const YEAR = 60 * 60 * 24 * 365;
 
+/* LOCKING AGAIN WHEN IDLE (lib/unlock). A device with a passkey carries
+   app_relock; there, the year-long session is not enough on its own — it also
+   needs app_awake, a signed expiry a few minutes ahead, renewed by every
+   request that passes. No app_relock: exactly the old behaviour.
+   The signing is lib/unlock's, repeated here because this file imports
+   nothing; tests/proxy.test.ts checks a token from there is accepted here.
+   Date.now() is read for the expiry — seconds, compared as numbers, not a
+   calendar date. */
+const RELOCK = 'app_relock';
+const AWAKE = 'app_awake';
+
+function relockMinutes(): number {
+  const n = Number(process.env.APP_RELOCK_MINUTES);
+  return Number.isInteger(n) && n >= 1 && n <= 240 ? n : 5;
+}
+
+async function hmacHex(secret: string, message: string): Promise<string> {
+  const k = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'],
+  );
+  const sig = await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(message));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function awakeToken(key: string, nowSeconds: number, minutes: number): Promise<string> {
+  const exp = nowSeconds + minutes * 60;
+  return `${exp}.${await hmacHex(`pfm-awake:${key}`, `awake:${exp}`)}`;
+}
+
+async function awakeValid(value: string | null, key: string, nowSeconds: number): Promise<boolean> {
+  const m = /^(\d{10})\.([0-9a-f]{64})$/.exec(value ?? '');
+  if (!m || Number(m[1]) <= nowSeconds) return false;
+  return sameToken(m[2]!, await hmacHex(`pfm-awake:${key}`, `awake:${Number(m[1])}`));
+}
+
+/** The lock screen, remembering where the person was going. */
+function lockScreen(url: URL): string {
+  const here = url.pathname + url.search;
+  return here === '/' ? `${url.origin}/lock` : `${url.origin}/lock?next=${encodeURIComponent(here)}`;
+}
+
 /** The wire protocol behind NextResponse.next(). */
 const CONTINUE = () => new Response(null, { headers: { 'x-middleware-next': '1' } });
 
@@ -139,7 +180,28 @@ export default async function proxy(req: Request): Promise<Response> {
   // Legacy ?key= entry still works, and immediately redirects so the secret
   // does not linger in the address bar or in Vercel's request logs.
   if (url.searchParams.get('key') === key) return redirect(url.origin + pathname, cookie);
-  if (sameToken(readCookie(req, COOKIE), token)) return CONTINUE();
+  if (sameToken(readCookie(req, COOKIE), token)) {
+    if (!readCookie(req, RELOCK)) return CONTINUE();
+    const now = Math.floor(Date.now() / 1000);
+    if (await awakeValid(readCookie(req, AWAKE), key, now)) {
+      // In use: push the idle lock back by another few minutes.
+      const minutes = relockMinutes();
+      const res = CONTINUE();
+      res.headers.append(
+        'Set-Cookie',
+        `${AWAKE}=${await awakeToken(key, now, minutes)}; HttpOnly; SameSite=Lax; Secure; Max-Age=${minutes * 60}; Path=/`,
+      );
+      return res;
+    }
+    // Known device, idle too long: Face ID (or the PIN) again.
+    if (pathname.startsWith('/api/')) {
+      return new Response(JSON.stringify({ ok: false, error: 'Locked', relock: true }), {
+        status: 401,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return redirect(lockScreen(url));
+  }
 
   if (pathname.startsWith('/api/')) {
     return new Response(JSON.stringify({ ok: false, error: 'Locked' }), {
@@ -147,7 +209,7 @@ export default async function proxy(req: Request): Promise<Response> {
       headers: { 'content-type': 'application/json' },
     });
   }
-  return redirect(`${url.origin}/lock`);
+  return redirect(lockScreen(url));
 }
 
 export const config = {

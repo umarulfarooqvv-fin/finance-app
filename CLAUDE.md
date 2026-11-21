@@ -177,6 +177,25 @@ It saves an ordinary entry through `createTransactionAction` — method = the
 account, category = the card, remarks "<Card> bill" — which `classify` reads
 as `card_payment`, and the statement view applies it to the bill first.
 
+### Checking statements against the app
+
+`/reconcile` checks one statement line by line; it now takes the statement
+PDF itself ("Choose the statement PDF" — read through `/api/import/pdf`,
+password-locked ones too, nothing stored). **`/reconcile/all`** checks many at
+once: a card's statement PDFs go to `/api/reconcile/check` (read-only), which
+runs `lib/statement-check` per statement — the same parser, matcher,
+wrong-account finder and bill arithmetic as the checker — and adds what used
+to be worked out by hand: **which app bill** a statement is (the cycle whose
+period ends nearest the printed one, ±4 days — Scapia prints "16 Sep – 15 Oct"
+for a bill the app cuts on the 14th), **charges the bank cancelled** (a
+surcharge and its waiver, an order and its refund, netted only when the app
+recorded neither), and **the bank's own rounding** (its lines not adding up to
+its printed totals). Each verdict comes with its fix: Add a missing charge
+(the ordinary entry form), Move one filed under another account
+(`reassignMethodAction`), edit an app-only entry, Save the bank's figures
+(`recordSummaryAction`, so the card's statement history shows them), or open
+the statement in the full checker (`RECONCILE_HANDOFF_KEY`).
+
 ### Marking a lending as paid back
 
 The statement report lists every lending on a bill with its status from the
@@ -205,6 +224,20 @@ linked instead of recorded twice.
      and the deploy failed; on Next 16 Proxy defaults to Node and setting the
      option *throws*. Same rule, new reason.
   The session cookie holds a SHA-256 derivation, never the PIN itself.
+- **Face ID / fingerprint (passkeys) and the idle lock.** Settings → "Face
+  ID & fingerprint" adds a passkey for the device (`/api/passkey/register`,
+  behind the PIN and `requireSession`); the lock screen then offers "Unlock
+  with Face ID" (`/api/lock/passkey`, public under `/api/lock` because it
+  proves itself: the phone signs a one-off challenge, checked by
+  `@simplewebauthn/server` against the public key in `passkeys` in
+  `app_config`). A device with a passkey carries `app_relock` and needs
+  `app_awake` as well as the session — a signed expiry `APP_RELOCK_MINUTES`
+  (default 5) ahead, renewed by every request in `src/proxy.ts` and by
+  `components/lock/app-lock`'s heartbeat (`/api/awake`), which also covers the
+  page the moment the phone returns after too long (`lib/unlock`). A device
+  without a passkey behaves exactly as before. The PIN always works; the last
+  passkey removed turns the idle lock off. The expiry is the one place
+  besides `nowIST()` that reads the host clock (epoch seconds, not a date).
 - **Bulk import.** `/import` — paste many entries at once, preview and edit
   them in a table, then save through `importEntriesAction`. The prompt handed
   to an assistant lives in `lib/import-prompt` and carries the app's own
@@ -296,7 +329,7 @@ Two separate paths, with different requirements:
   `added`). A row is HELD, never added, when: an entry on file has the same
   amount at the same moment (10 min) with no other card named, or the
   same day and a shared word where one side has no real time — a certain
-  duplicate; ANY other entry of that amount that day — a possible one; the
+  duplicate; ANY other entry of that amount that day — a possible one, and, for a row whose date is weak (no time read, or the photo's other rows on another day), an entry of that amount on the same card with a shared word within 45 days — a misread date (`findTwin`'s `photoDays`); the
   date was not trusted (including the prompt's own example moment, which
   models copy out — `PROMPT_EXAMPLE_WHEN`); or neither payment nor category
   was read. Drafts are judged oldest first and each one added counts for the
@@ -329,9 +362,16 @@ Two separate paths, with different requirements:
   reading at once (`consumeDraftRows`), so the inbox cannot offer it again, and
   the photo is linked to the first entry when no row is left. "Hide" only
   takes it off Entries (`hidden` on the draft); the photo stays in the inbox.
+  **Several free providers per task** (`lib/ai/chain`): each of photos,
+  voice and entry text has its existing setting as the first provider and
+  `<TASK>_FALLBACKS` (`provider:model, …`) behind it, tried in order when
+  one is at its limit or fails; a `GEMINI_API_KEY` alone adds Gemini behind
+  every task that is ALREADY on — a key never switches one on. Voice's Gemini
+  backup is sent the audio itself and asked for its English.
   The provider's allowance (`x-ratelimit-*` headers, a 429's own wording) is
   read off every reply by `lib/ai/usage` and kept in `app_config` as
-  `ai_usage`; the Inbox and `/import` show "N of 1,000 AI reads left", and
+  `ai_usage`, one reading per provider — a provider at its limit is skipped
+  without spending a request, and a photo waits only when ALL are; the Inbox and `/import` show "N of 1,000 AI reads left", and
   while a limit is in force no request is spent and photos simply wait
   unread — never marked failed — to be read once it lifts.
   HEIC — what an iPhone camera and a resizing Shortcut both send — is
