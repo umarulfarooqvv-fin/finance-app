@@ -1,12 +1,11 @@
 import Link from 'next/link';
 import { headers } from 'next/headers';
 import { listCaptures } from '@/lib/captures';
-import { visionConfig } from '@/lib/ai/vision';
+import { describeVision, visionConfig } from '@/lib/ai/vision';
 import { readCaptureDrafts, type CaptureDrafts } from '@/lib/capture-drafts';
 import { readCapturePlaces } from '@/lib/capture-places';
 import { getSnapshot } from '@/lib/snapshot';
 import { bankMethodsFrom } from '@/lib/bank-methods';
-import { describeUsage } from '@/lib/ai/usage';
 import { readAiUsage } from '@/lib/ai/usage-store';
 import { nowIST } from '@/lib/time';
 import { Page, PageHeader } from '@/components/layout/page-header';
@@ -47,7 +46,7 @@ export default async function InboxPage() {
     reading ? readCaptureDrafts() : Promise.resolve<CaptureDrafts>({}),
     getSnapshot(),
     // How much of the provider's allowance is left, as of its last reply.
-    reading ? readAiUsage() : Promise.resolve(null),
+    reading ? readAiUsage() : Promise.resolve({}),
     readVoiceDrafts(),
     // Where each photo was taken, when the phone said.
     readCapturePlaces(),
@@ -56,7 +55,7 @@ export default async function InboxPage() {
   /* The bank's own labels ("Federal CC XX16") mapped to this ledger's names,
      so a reading fills the Paid-from field the way /import would. */
   const bankMethods = bankMethodsFrom(snap.config);
-  const aiUsage = reading ? describeUsage(usage, nowIST()) : null;
+  const aiUsage = reading ? describeVision(usage, nowIST()) : null;
 
   const h = await headers();
   const host = h.get('x-forwarded-host') ?? h.get('host') ?? '';

@@ -1,30 +1,33 @@
 import 'server-only';
 import { readConfigKey, writeConfigKey } from '@/lib/config';
-import type { AiUsage } from '@/lib/ai/usage';
+import { bookFrom, withUsages, type AiUsage, type UsageBook } from '@/lib/ai/usage';
 
 /* ===========================================================================
-   The last allowance the provider reported, kept so the app can show it.
+   The last allowance each AI provider reported, kept so the app can show it
+   and so a provider at its limit is skipped without spending a request.
 
-   In app_config beside the other small JSON the app keeps, and replaced
-   whole on every read: it is a reading of a gauge, not a history, and only
-   the latest one means anything. A failure to store it never fails the read
-   it came from — the photo's rows matter more than the gauge.
+   In app_config beside the other small JSON the app keeps: one reading per
+   provider (keyed by its label), each replaced by the next. It is a gauge,
+   not a history. Before chains it held a single provider's reading, which
+   bookFrom still reads. A failure to store it never fails the read it came
+   from — the photo's rows matter more than the gauge.
    =========================================================================== */
 
 const KEY = 'ai_usage';
 
-export async function readAiUsage(): Promise<AiUsage | null> {
+export async function readAiUsage(): Promise<UsageBook> {
   try {
-    return await readConfigKey<AiUsage>(KEY);
+    return bookFrom(await readConfigKey<unknown>(KEY));
   } catch {
-    return null;
+    return {};
   }
 }
 
-export async function recordAiUsage(usage: AiUsage | undefined): Promise<void> {
-  if (!usage) return;
+export async function recordAiUsage(usages: AiUsage | readonly (AiUsage | undefined)[] | undefined): Promise<void> {
+  const list = Array.isArray(usages) ? usages : [usages as AiUsage | undefined];
+  if (!list.some(Boolean)) return;
   try {
-    await writeConfigKey(KEY, usage);
+    await writeConfigKey(KEY, withUsages(await readAiUsage(), list));
   } catch (err) {
     console.error('[ai-usage]', err instanceof Error ? err.message : err);
   }

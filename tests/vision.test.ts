@@ -183,7 +183,7 @@ test('gemini gets inline_data parts and is read from candidates', async () => {
         assert.equal(result.ok === true ? result.text : '', ROWS);
 
         const call = stub.calls[0]!;
-        assert.match(call.url, /gemini-2\.0-flash:generateContent/, 'a vision-capable default');
+        assert.match(call.url, /gemini-flash-lite-latest:generateContent/, 'a vision-capable default');
         const parts = call.body.contents[0].parts;
         assert.equal(parts.length, 3, 'the instruction plus both photos');
         assert.equal(parts[1].inline_data.mime_type, 'image/jpeg');

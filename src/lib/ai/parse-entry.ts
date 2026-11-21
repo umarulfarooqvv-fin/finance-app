@@ -146,7 +146,7 @@ export async function parseSpokenEntry(transcript: string): Promise<ParseResult>
     remarks: local.remarks || (assisted.remarks ?? ''),
   };
 
-  const draft = sanitise(merged, `offline parser + ${cfg.label}`);
+  const draft = sanitise(merged, `offline parser + ${assisted.by}`);
 
   /* A field the model supplied is worth a second look, since it was a guess
      from context rather than something plainly stated. */

@@ -1,7 +1,10 @@
 import 'server-only';
 import { IMPORT_PROMPT } from '@/lib/import-prompt';
 import { nowIST } from '@/lib/time';
-import { describeUsage, parseDuration, usageFromReply, type AiUsage } from '@/lib/ai/usage';
+import {
+  allLimited, describeChain, isLimited, parseDuration, usageFromReply, withUsages, type AiUsage, type UsageBook,
+} from '@/lib/ai/usage';
+import { chainFor, chainLabel, type Link } from '@/lib/ai/chain';
 
 /* ===========================================================================
    Reading a photo of a bill or a screenshot straight into paste-rows text.
@@ -30,12 +33,15 @@ import { describeUsage, parseDuration, usageFromReply, type AiUsage } from '@/li
 
      Groq        https://api.groq.com/openai/v1   a llama "vision" model
      OpenRouter  https://openrouter.ai/api/v1     any vision model id ending ":free"
-     Gemini      (no base url needed)             gemini-2.0-flash
+     Gemini      (no base url needed)             gemini-flash-lite-latest
      Ollama      http://localhost:11434/v1        llava, moondream (no key, fully local)
 
    Anthropic is included for the same shape as ENTRY_AI, not because it is
    free — it is the one paid option here, and only useful if ANTHROPIC_API_KEY
    is already set for /ask.
+
+   MORE THAN ONE PROVIDER: IMPORT_AI_FALLBACKS lists backups, tried in order
+   when the first is at its limit or fails — see lib/ai/chain.
    =========================================================================== */
 
 export type VisionProviderName = 'off' | 'openai-compatible' | 'gemini' | 'anthropic';
@@ -49,49 +55,56 @@ export type VisionConfig = {
   label: string;
 };
 
+/** Every provider that can read a photo, best first (lib/ai/chain). */
+export function visionChain(): Link[] {
+  return chainFor('vision');
+}
+
+const WIRE_NAME: Record<Link['wire'], VisionProviderName> = {
+  openai: 'openai-compatible', gemini: 'gemini', anthropic: 'anthropic',
+};
+
+/** The first provider, in the shape the pages and tests have always read. The
+    label names the whole chain, so the screen says what stands behind it. */
 export function visionConfig(): VisionConfig {
-  const requested = (process.env.IMPORT_AI ?? '').trim().toLowerCase() as VisionProviderName;
-
-  if (requested === 'openai-compatible') {
-    const baseUrl = process.env.IMPORT_AI_BASE_URL?.replace(/\/$/, '');
-    const model = process.env.IMPORT_AI_MODEL ?? '';
-    // A local Ollama needs no key; a hosted provider does.
-    const apiKey = process.env.IMPORT_AI_KEY ?? '';
-    if (baseUrl && model) {
-      return { name: 'openai-compatible', baseUrl, apiKey, model, label: hostLabel(baseUrl, model) };
-    }
-  }
-
-  if (requested === 'gemini' && process.env.GEMINI_API_KEY) {
-    const model = process.env.IMPORT_AI_MODEL ?? 'gemini-2.0-flash';
-    return { name: 'gemini', apiKey: process.env.GEMINI_API_KEY, model, label: `Gemini (${model})` };
-  }
-
-  if (requested === 'anthropic' && process.env.ANTHROPIC_API_KEY) {
-    const model = process.env.IMPORT_AI_MODEL ?? 'claude-opus-5';
-    return { name: 'anthropic', apiKey: process.env.ANTHROPIC_API_KEY, model, label: `Claude (${model})` };
-  }
-
-  return { name: 'off', model: '', label: 'not set up' };
+  const links = visionChain();
+  const first = links[0];
+  if (!first) return { name: 'off', model: '', label: 'not set up' };
+  return {
+    name: WIRE_NAME[first.wire],
+    baseUrl: first.baseUrl,
+    apiKey: first.apiKey,
+    model: first.model,
+    label: links.length > 1 ? chainLabel(links) : first.label,
+  };
 }
 
 export function visionConfigured(): boolean {
-  return visionConfig().name !== 'off';
+  return visionChain().length > 0;
 }
 
-function hostLabel(baseUrl: string, model: string): string {
-  try {
-    return `${new URL(baseUrl).hostname} (${model})`;
-  } catch {
-    return model;
-  }
+/** True only when EVERY photo provider is at its limit — one left means read. */
+export function visionLimited(book: UsageBook, now: string): boolean {
+  return allLimited(book, visionChain(), now);
+}
+
+/** One line for the Inbox and /import: who is reading, what is left, what is behind it. */
+export function describeVision(book: UsageBook, now: string) {
+  return describeChain(book, visionChain(), now);
 }
 
 export type VisionImage = { bytes: ArrayBuffer; mime: string };
 
 export type VisionResult =
-  | { ok: true; text: string; usage?: AiUsage }
-  | { ok: false; error: string; usage?: AiUsage };
+  | { ok: true; text: string; usage?: AiUsage; usages?: AiUsage[]; by?: string }
+  | {
+    ok: false;
+    error: string;
+    usage?: AiUsage;
+    usages?: AiUsage[];
+    /** Every provider in the chain is at its limit: wait, do not mark the photo failed. */
+    limited?: boolean;
+  };
 
 /** The last reply the provider gave, whatever it was, for reading its quota. */
 type Reply = { status: number; headers: Headers; body: string };
@@ -170,8 +183,8 @@ async function postJson(
   headers: Record<string, string>,
   body: unknown,
   seen: (reply: Reply) => void = () => {},
+  started = Date.now(),
 ) {
-  const started = Date.now();
   let last: Error = new Error('No attempt was made.');
 
   for (let i = 0; i < ATTEMPTS; i += 1) {
@@ -211,9 +224,12 @@ export async function readReceipts(
       prints "September 22" with no year, and a model left to supply one will
       invent it — observed: a 2026 payment read back as 2025. */
   takenOn?: string,
+  /** The allowances last seen, so a provider at its limit is skipped without
+      spending a request on being told no. */
+  book: UsageBook = {},
 ): Promise<VisionResult> {
-  const cfg = visionConfig();
-  if (cfg.name === 'off') {
+  const links = visionChain();
+  if (links.length === 0) {
     return { ok: false, error: 'Photo conversion is not set up. See IMPORT_AI in .env.example.' };
   }
   if (images.length === 0) return { ok: false, error: 'No photos to read.' };
@@ -233,110 +249,130 @@ export async function readReceipts(
     return { ok: false, error: `Too many photos at once — send at most ${MAX_IMAGES}.` };
   }
 
-  /* The last reply, kept so its allowance headers can be read whether the
-     read worked or not — running out is exactly when they matter most. */
-  let reply: Reply | null = null;
-  const observe = (r: Reply) => { reply = r; };
-  const withUsage = (result: VisionResult): VisionResult => {
-    const r = reply as Reply | null;
-    if (!r) return result;
-    const usage = usageFromReply(cfg.label, nowIST(), r.status, r.headers, r.body);
-    if (!result.ok && r.status === 429) {
-      // "429 {json...}" says nothing to a person. What limit, and until when.
-      const line = describeUsage(usage, usage.at);
-      return { ok: false, error: line?.text ?? 'The AI provider\u2019s limit was reached.', usage };
-    }
-    return { ...result, usage };
-  };
-
   const prompt = takenOn && /^\d{4}-\d{2}-\d{2}$/.test(takenOn)
     ? `${IMPORT_PROMPT}\n\nThese were taken on ${takenOn.slice(8, 10)}/${takenOn.slice(5, 7)}/${takenOn.slice(0, 4)}. `
       + 'A date shown without a year is on or before that day.'
     : IMPORT_PROMPT;
 
-  try {
-    if (cfg.name === 'openai-compatible') {
-      const json = await postJson(
-        `${cfg.baseUrl}/chat/completions`,
-        cfg.apiKey ? { authorization: `Bearer ${cfg.apiKey}` } : {},
-        {
-          model: cfg.model,
-          temperature: 0,
-          messages: [
-            {
-              role: 'user',
-              content: [
-                { type: 'text', text: prompt },
-                ...images.map((img) => ({
-                  type: 'image_url',
-                  image_url: { url: `data:${img.mime};base64,${b64(img.bytes)}` },
-                })),
-              ],
-            },
-          ],
-        },
-        observe,
-      );
-      const choices = json['choices'] as { message?: { content?: string } }[] | undefined;
-      const text = (choices?.[0]?.message?.content ?? '').trim();
-      return withUsage(text ? { ok: true, text } : { ok: false, error: 'The model returned nothing readable.' });
-    }
+  /* Each provider in turn. One that is at its limit is passed over; one that
+     refuses or fails hands over to the next. The time budget is shared, so a
+     slow first provider cannot leave the platform to kill the request. */
+  const started = Date.now();
+  const usages: AiUsage[] = [];
+  const reasons: string[] = [];
+  for (const l of links) {
+    if (isLimited(book[l.label], nowIST())) continue;
+    if (Date.now() - started > BUDGET_MS) break;
 
-    if (cfg.name === 'gemini') {
-      const json = await postJson(
-        `https://generativelanguage.googleapis.com/v1beta/models/${cfg.model}:generateContent?key=${cfg.apiKey}`,
-        {},
-        {
-          contents: [
-            {
-              parts: [
-                { text: prompt },
-                ...images.map((img) => ({ inline_data: { mime_type: img.mime, data: b64(img.bytes) } })),
-              ],
-            },
-          ],
-          generationConfig: { temperature: 0 },
-        },
-        observe,
-      );
-      const candidates = json['candidates'] as
-        | { content?: { parts?: { text?: string }[] } }[]
-        | undefined;
-      const text = (candidates?.[0]?.content?.parts?.[0]?.text ?? '').trim();
-      return withUsage(text ? { ok: true, text } : { ok: false, error: 'The model returned nothing readable.' });
+    let reply: Reply | null = null;
+    const observe = (r: Reply) => { reply = r; };
+    let result: { ok: true; text: string } | { ok: false; error: string };
+    try {
+      const text = await readWith(l, prompt, images, observe, started);
+      result = text ? { ok: true, text } : { ok: false, error: 'The model returned nothing readable.' };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      console.error('[import-ai]', l.label, message);
+      result = { ok: false, error: `Could not read those photos: ${message.slice(0, 200)}` };
     }
-
-    if (cfg.name === 'anthropic') {
-      const json = await postJson(
-        'https://api.anthropic.com/v1/messages',
-        { 'x-api-key': cfg.apiKey ?? '', 'anthropic-version': '2023-06-01' },
-        {
-          model: cfg.model,
-          max_tokens: 4096,
-          messages: [
-            {
-              role: 'user',
-              content: [
-                { type: 'text', text: prompt },
-                ...images.map((img) => ({
-                  type: 'image',
-                  source: { type: 'base64', media_type: img.mime, data: b64(img.bytes) },
-                })),
-              ],
-            },
-          ],
-        },
-        observe,
-      );
-      const content = json['content'] as { type?: string; text?: string }[] | undefined;
-      const text = (content?.find((b) => b.type === 'text')?.text ?? '').trim();
-      return withUsage(text ? { ok: true, text } : { ok: false, error: 'The model returned nothing readable.' });
-    }
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Unknown error';
-    console.error('[import-ai]', cfg.name, message);
-    return withUsage({ ok: false, error: `Could not read those photos: ${message.slice(0, 200)}` });
+    const r = reply as Reply | null;
+    const usage = r ? usageFromReply(l.label, nowIST(), r.status, r.headers, r.body) : undefined;
+    if (usage) usages.push(usage);
+    if (result.ok) return { ok: true, text: result.text, usage, usages, by: l.label };
+    reasons.push(links.length > 1 ? `${l.name}: ${result.error}` : result.error);
   }
 
-  return { ok: false, error: 'Photo conversion is not set up.' };
+  // Nothing read. Say why in words: a limit, and until when — or the last failure.
+  const after = withUsages(book, usages);
+  const limited = allLimited(after, links, nowIST());
+  const usage = usages[usages.length - 1];
+  const error = limited
+    ? describeChain(after, links, nowIST())?.text ?? 'The AI provider\u2019s limit was reached.'
+    : reasons.join(' · ') || 'Could not read those photos.';
+  return { ok: false, error, usage, usages, limited };
+}
+
+/** One provider's read. Throws on a refusal or failure; returns the text, maybe empty. */
+async function readWith(
+  l: Link,
+  prompt: string,
+  images: VisionImage[],
+  observe: (r: Reply) => void,
+  started: number,
+): Promise<string> {
+  if (l.wire === 'openai') {
+    const json = await postJson(
+      `${l.baseUrl}/chat/completions`,
+      l.apiKey ? { authorization: `Bearer ${l.apiKey}` } : {},
+      {
+        model: l.model,
+        temperature: 0,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: prompt },
+              ...images.map((img) => ({
+                type: 'image_url',
+                image_url: { url: `data:${img.mime};base64,${b64(img.bytes)}` },
+              })),
+            ],
+          },
+        ],
+      },
+      observe,
+      started,
+    );
+    const choices = json['choices'] as { message?: { content?: string } }[] | undefined;
+    return (choices?.[0]?.message?.content ?? '').trim();
+  }
+
+  if (l.wire === 'gemini') {
+    const json = await postJson(
+      `https://generativelanguage.googleapis.com/v1beta/models/${l.model}:generateContent?key=${l.apiKey}`,
+      {},
+      {
+        contents: [
+          {
+            parts: [
+              { text: prompt },
+              ...images.map((img) => ({ inline_data: { mime_type: img.mime, data: b64(img.bytes) } })),
+            ],
+          },
+        ],
+        generationConfig: { temperature: 0 },
+      },
+      observe,
+      started,
+    );
+    const candidates = json['candidates'] as
+      | { content?: { parts?: { text?: string }[] } }[]
+      | undefined;
+    return (candidates?.[0]?.content?.parts?.[0]?.text ?? '').trim();
+  }
+
+  const json = await postJson(
+    'https://api.anthropic.com/v1/messages',
+    { 'x-api-key': l.apiKey, 'anthropic-version': '2023-06-01' },
+    {
+      model: l.model,
+      max_tokens: 4096,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: prompt },
+            ...images.map((img) => ({
+              type: 'image',
+              source: { type: 'base64', media_type: img.mime, data: b64(img.bytes) },
+            })),
+          ],
+        },
+      ],
+    },
+    observe,
+    started,
+  );
+  const content = json['content'] as { type?: string; text?: string }[] | undefined;
+  return (content?.find((b) => b.type === 'text')?.text ?? '').trim();
 }

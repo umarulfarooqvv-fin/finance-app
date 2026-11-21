@@ -1,6 +1,6 @@
 import 'server-only';
 import { ALL_CATEGORIES, ALL_METHODS } from '@/lib/types';
-import { visionConfig } from '@/lib/ai/vision';
+import { chainFor, type Link } from '@/lib/ai/chain';
 import { describeUsage, usageFromReply } from '@/lib/ai/usage';
 import { nowIST } from '@/lib/time';
 
@@ -26,24 +26,28 @@ import { nowIST } from '@/lib/time';
    Configuration, by default the same provider as photo reading:
      VOICE_AI_BASE_URL / VOICE_AI_KEY   fall back to IMPORT_AI's
      VOICE_AI_MODEL                     default whisper-large-v3
+     VOICE_AI_FALLBACKS                 backups, tried in order (lib/ai/chain)
+
+   A BACKUP CAN BE GEMINI, which takes audio directly and is asked for the
+   English of it in words — it hears Malayalam well. It is a general model,
+   not a speech one, so it is told to return only what was said.
    =========================================================================== */
 
 export type VoiceConfig = { baseUrl: string; apiKey: string; model: string; label: string } | null;
 
+/** Every provider that can hear a recording, best first (lib/ai/chain). */
+export function voiceChain(): Link[] {
+  return chainFor('voice');
+}
+
+/** The first provider, in the shape the routes and tests have always read. */
 export function voiceConfig(): VoiceConfig {
-  const vision = visionConfig();
-  const fromVision = vision.name === 'openai-compatible' ? vision : null;
-  const baseUrl = (process.env.VOICE_AI_BASE_URL || fromVision?.baseUrl || '').replace(/\/$/, '');
-  const apiKey = process.env.VOICE_AI_KEY || fromVision?.apiKey || '';
-  const model = process.env.VOICE_AI_MODEL || 'whisper-large-v3';
-  if (!baseUrl || (process.env.VOICE_AI === 'off')) return null;
-  let host = baseUrl;
-  try { host = new URL(baseUrl).hostname; } catch { /* keep as given */ }
-  return { baseUrl, apiKey, model, label: `${host} (${model})` };
+  const first = voiceChain()[0];
+  return first ? { baseUrl: first.baseUrl, apiKey: first.apiKey, model: first.model, label: first.label } : null;
 }
 
 export function voiceConfigured(): boolean {
-  return voiceConfig() !== null;
+  return voiceChain().length > 0;
 }
 
 const HINT =
@@ -67,11 +71,30 @@ export const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 
 export type TranscribeResult = { ok: true; text: string } | { ok: false; error: string };
 
+type Heard = { ok: true; text: string } | { ok: false; error: string; limited?: boolean };
+
 export async function transcribeToEnglish(bytes: ArrayBuffer, mime: string): Promise<TranscribeResult> {
-  const cfg = voiceConfig();
-  if (!cfg) return { ok: false, error: 'Voice notes are not set up. See VOICE_AI in .env.example.' };
+  const links = voiceChain();
+  if (links.length === 0) return { ok: false, error: 'Voice notes are not set up. See VOICE_AI in .env.example.' };
 
   const type = (mime.split(';')[0] ?? '').trim().toLowerCase() || 'audio/mp4';
+  /* Each in turn: the next one hears it when one is at its limit or fails.
+     "Nothing could be heard" is an answer, not a failure — asking another
+     provider to hear silence only spends its allowance. */
+  const reasons: string[] = [];
+  for (const l of links) {
+    const heard = l.wire === 'gemini' ? await hearWithGemini(l, bytes, type) : await hearWithWhisper(l, bytes, type);
+    if (heard.ok) return heard;
+    if (heard.error === SILENCE) return heard;
+    reasons.push(links.length > 1 ? `${l.name}: ${heard.error}` : heard.error);
+  }
+  // Every provider failed: each one's reason, so the fix is findable.
+  return { ok: false, error: reasons.join(' · ') };
+}
+
+const SILENCE = 'Nothing could be heard in that recording.';
+
+async function hearWithWhisper(cfg: Link, bytes: ArrayBuffer, type: string): Promise<Heard> {
   const form = new FormData();
   // The provider decides the format from the file NAME, so it must match.
   form.set('file', new Blob([bytes], { type }), `voice.${EXTENSIONS[type] ?? 'm4a'}`);
@@ -94,13 +117,61 @@ export async function transcribeToEnglish(bytes: ArrayBuffer, mime: string): Pro
       const body = await res.text();
       if (res.status === 429) {
         const usage = usageFromReply(cfg.label, nowIST(), 429, res.headers, body);
-        return { ok: false, error: describeUsage(usage, usage.at)?.text ?? 'The voice limit was reached.' };
+        return { ok: false, limited: true, error: describeUsage(usage, usage.at)?.text ?? 'The voice limit was reached.' };
       }
       return { ok: false, error: `Could not hear that: ${res.status} ${body.slice(0, 160)}` };
     }
     const json = (await res.json()) as { text?: string };
     const text = (json.text ?? '').trim();
-    return text ? { ok: true, text } : { ok: false, error: 'Nothing could be heard in that recording.' };
+    return text ? { ok: true, text } : { ok: false, error: SILENCE };
+  } catch (err) {
+    return { ok: false, error: `Could not reach the voice service: ${err instanceof Error ? err.message : err}` };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* Gemini takes these audio types; an iPhone's m4a is AAC in an MP4 box. */
+const GEMINI_AUDIO: Record<string, string> = {
+  'audio/x-m4a': 'audio/mp4', 'audio/m4a': 'audio/mp4', 'audio/mp3': 'audio/mpeg', 'audio/x-wav': 'audio/wav',
+};
+
+const GEMINI_ASK =
+  'This is a short voice note about a payment, in English or Malayalam (or a mix). '
+  + 'Write what was said, in English — translate it if it is not English. '
+  + 'Return ONLY that sentence: no quotes, no notes, nothing else. Keep every number exactly as spoken. '
+  + 'If nothing is said, return nothing.\n\nWords to expect: ';
+
+async function hearWithGemini(cfg: Link, bytes: ArrayBuffer, type: string): Promise<Heard> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 40_000);
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${cfg.model}:generateContent?key=${cfg.apiKey}`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{
+            parts: [
+              { text: GEMINI_ASK + HINT },
+              { inline_data: { mime_type: GEMINI_AUDIO[type] ?? type, data: Buffer.from(bytes).toString('base64') } },
+            ],
+          }],
+          generationConfig: { temperature: 0 },
+        }),
+        signal: controller.signal,
+        cache: 'no-store',
+      },
+    );
+    if (!res.ok) {
+      const body = await res.text();
+      if (res.status === 429) return { ok: false, limited: true, error: 'The Gemini voice limit was reached.' };
+      return { ok: false, error: `Could not hear that: ${res.status} ${body.slice(0, 160)}` };
+    }
+    const json = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+    const text = (json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '').trim();
+    return text ? { ok: true, text } : { ok: false, error: SILENCE };
   } catch (err) {
     return { ok: false, error: `Could not reach the voice service: ${err instanceof Error ? err.message : err}` };
   } finally {

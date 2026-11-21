@@ -4,8 +4,7 @@ import { nowIST } from '@/lib/time';
 import { ALL_CATEGORIES, ALL_METHODS, INCOME_ACCOUNTS, INCOME_SOURCES } from '@/lib/types';
 import { creditLedger } from '@/lib/credit';
 import { bankMethodsFrom } from '@/lib/bank-methods';
-import { visionConfig } from '@/lib/ai/vision';
-import { describeUsage } from '@/lib/ai/usage';
+import { describeVision, visionConfig } from '@/lib/ai/vision';
 import { readAiUsage } from '@/lib/ai/usage-store';
 import { Page, PageHeader } from '@/components/layout/page-header';
 import { ImportClient } from './import-client';
@@ -31,9 +30,9 @@ export default async function ImportPage() {
   const vision = visionConfig();
   const [snap, usage] = await Promise.all([
     getSnapshot(),
-    vision.name !== 'off' ? readAiUsage() : Promise.resolve(null),
+    vision.name !== 'off' ? readAiUsage() : Promise.resolve({}),
   ]);
-  const aiUsage = vision.name !== 'off' ? describeUsage(usage, nowIST()) : null;
+  const aiUsage = vision.name !== 'off' ? describeVision(usage, nowIST()) : null;
 
   return (
     <Page>

@@ -144,3 +144,66 @@ export function describeUsage(usage: AiUsage | null | undefined, now: Instant): 
     text: `${n(remaining)} of ${n(r.limit)} AI reads left today`,
   };
 }
+
+/* --- Several providers, one per link of a chain (lib/ai/chain) --------------- */
+
+/** The last allowance seen from each provider, keyed by its label. */
+export type UsageBook = Record<string, AiUsage>;
+
+const isUsage = (v: unknown): v is AiUsage =>
+  Boolean(v && typeof v === 'object' && typeof (v as AiUsage).provider === 'string' && typeof (v as AiUsage).at === 'string');
+
+/** What is stored, in either shape: one provider's reading (before chains), or a book. */
+export function bookFrom(raw: unknown): UsageBook {
+  if (!raw || typeof raw !== 'object') return {};
+  if (isUsage(raw)) return { [raw.provider]: raw };
+  const out: UsageBook = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (isUsage(v)) out[k] = v;
+  return out;
+}
+
+/** The book with these new readings in it, the newest winning. */
+export function withUsages(book: UsageBook, usages: readonly (AiUsage | undefined)[]): UsageBook {
+  const out = { ...book };
+  for (const u of usages) if (u && (!out[u.provider] || out[u.provider]!.at <= u.at)) out[u.provider] = u;
+  return out;
+}
+
+type Named = { label: string; name: string };
+
+/** True when EVERY provider in the chain is out of allowance — only then is there nothing to try. */
+export function allLimited(book: UsageBook, links: readonly Named[], now: Instant): boolean {
+  return links.length > 0 && links.every((l) => isLimited(book[l.label], now));
+}
+
+/**
+ * One line for the screen about a whole chain: which provider is reading now,
+ * how much it has left, and what stands behind it.
+ */
+export function describeChain(book: UsageBook, links: readonly Named[], now: Instant): UsageLine | null {
+  if (links.length === 0) return null;
+  if (links.length === 1) return describeUsage(book[links[0]!.label], now);
+
+  if (allLimited(book, links, now)) {
+    const soonest = links
+      .map((l) => book[l.label]!)
+      .sort((a, b) => (a.limitedUntil! < b.limitedUntil! ? -1 : 1))[0]!;
+    const line = describeUsage(soonest, now)!;
+    return {
+      tone: 'limited',
+      text: line.text.replace(/^AI limit reached \([^)]*\)\./, 'Every AI provider is at its limit.'),
+    };
+  }
+
+  const i = links.findIndex((l) => !isLimited(book[l.label], now));
+  const current = links[i]!;
+  const spent = links.slice(0, i).map((l) => l.name);
+  const backups = links.slice(i + 1).map((l) => l.name);
+  const own = describeUsage(book[current.label], now);
+  const parts = [
+    spent.length ? `${spent.join(', ')} at its limit — reading with ${current.name}` : null,
+    own ? own.text.replace('AI reads', `${current.name} reads`) : spent.length ? null : `Reading with ${current.name}`,
+    backups.length ? `${backups.join(', ')} as backup` : null,
+  ].filter(Boolean);
+  return { tone: spent.length || own?.tone === 'low' ? 'low' : 'ok', text: parts.join(' · ') };
+}

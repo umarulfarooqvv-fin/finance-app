@@ -1,9 +1,8 @@
 import { NextResponse } from 'next/server';
 import { requireSession } from '@/lib/auth';
-import { readReceipts, visionConfigured, type VisionImage } from '@/lib/ai/vision';
+import { describeVision, readReceipts, visionConfigured, visionLimited, type VisionImage } from '@/lib/ai/vision';
 import { isAllowedImage, MAX_IMAGE_BYTES } from '@/lib/storage';
 import { nowIST } from '@/lib/time';
-import { describeUsage, isLimited } from '@/lib/ai/usage';
 import { readAiUsage, recordAiUsage } from '@/lib/ai/usage-store';
 
 export const dynamic = 'force-dynamic';
@@ -33,8 +32,8 @@ export async function POST(req: Request): Promise<Response> {
 
   // A limit in force: say so now rather than spend a request on a refusal.
   const now = nowIST();
-  const usage = await readAiUsage();
-  if (isLimited(usage, now)) return bad(describeUsage(usage, now)!.text, 429);
+  const book = await readAiUsage();
+  if (visionLimited(book, now)) return bad(describeVision(book, now)!.text, 429);
 
   const form = await req.formData().catch(() => null);
   if (!form) return bad('Could not read the uploaded photos.');
@@ -53,8 +52,8 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   // Uploaded now, so "now" is the best anchor for a date with no year on it.
-  const result = await readReceipts(images, now.slice(0, 10));
-  await recordAiUsage(result.usage);
+  const result = await readReceipts(images, now.slice(0, 10), book);
+  await recordAiUsage(result.usages);
   if (!result.ok) return bad(result.error, 502);
   return NextResponse.json({ ok: true, text: result.text });
 }

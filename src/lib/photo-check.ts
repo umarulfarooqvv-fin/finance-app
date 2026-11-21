@@ -2,8 +2,7 @@ import 'server-only';
 import { select, logEvent } from '@/lib/supabase';
 import { getCapture } from '@/lib/captures';
 import { getObject } from '@/lib/storage';
-import { readReceipts, visionConfigured } from '@/lib/ai/vision';
-import { isLimited } from '@/lib/ai/usage';
+import { readReceipts, visionConfigured, visionLimited } from '@/lib/ai/vision';
 import { readAiUsage, recordAiUsage } from '@/lib/ai/usage-store';
 import { heicToJpeg, isHeic } from '@/lib/image-convert';
 import { readConfigKey, writeConfigKey } from '@/lib/config';
@@ -168,7 +167,8 @@ export async function checkEntryAgainstPhoto(
   try {
     if (!visionConfigured()) return skip('photo reading is not set up');
     const now = nowIST();
-    if (isLimited(await readAiUsage(), now)) return skip('the AI limit is reached');
+    const book = await readAiUsage();
+    if (visionLimited(book, now)) return skip('the AI limit is reached');
 
     const [tx] = await select('transactions', {
       filters: { id: `eq.${transactionId}` },
@@ -186,8 +186,8 @@ export async function checkEntryAgainstPhoto(
     if (isHeic(capture.mime)) image = { bytes: await heicToJpeg(object.body), mime: 'image/jpeg' };
 
     const entryTs = String(tx.ts);
-    const result = await readReceipts([image], entryTs.slice(0, 10));
-    await recordAiUsage(result.usage);
+    const result = await readReceipts([image], entryTs.slice(0, 10), book);
+    await recordAiUsage(result.usages);
     if (!result.ok) return skip(result.error);
 
     /* Entries that could be this same payment logged twice: the same amount,

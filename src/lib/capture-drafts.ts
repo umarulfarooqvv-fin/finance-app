@@ -2,10 +2,9 @@ import 'server-only';
 import { readConfigKey, updateConfigKey } from '@/lib/config';
 import { getCapture } from '@/lib/captures';
 import { getObject } from '@/lib/storage';
-import { readReceipts, visionConfigured } from '@/lib/ai/vision';
+import { describeVision, readReceipts, visionConfigured, visionLimited } from '@/lib/ai/vision';
 import { nowIST } from '@/lib/time';
 import { heicToJpeg, isHeic } from '@/lib/image-convert';
-import { describeUsage, isLimited } from '@/lib/ai/usage';
 import { readAiUsage, recordAiUsage } from '@/lib/ai/usage-store';
 
 /* ===========================================================================
@@ -123,9 +122,9 @@ export async function readCapture(id: string): Promise<CaptureDraft | null> {
   /* While a limit is in force, asking again only spends another request to
      be told no — and on a daily limit, every inbox visit would. */
   const now = nowIST();
-  const usage = await readAiUsage();
-  if (isLimited(usage, now)) {
-    return { error: describeUsage(usage, now)!.text, at: now, limited: true };
+  const book = await readAiUsage();
+  if (visionLimited(book, now)) {
+    return { error: describeVision(book, now)!.text, at: now, limited: true };
   }
 
   const object = await getObject(row.path);
@@ -145,10 +144,10 @@ export async function readCapture(id: string): Promise<CaptureDraft | null> {
       /* readReceipts then explains that HEIC cannot be read */
     }
   }
-  const result = await readReceipts([image], row.ts.slice(0, 10));
-  await recordAiUsage(result.usage);
+  const result = await readReceipts([image], row.ts.slice(0, 10), book);
+  await recordAiUsage(result.usages);
   if (result.ok) return { text: result.text, at: nowIST() };
-  return { error: result.error, at: nowIST(), limited: isLimited(result.usage, nowIST()) };
+  return { error: result.error, at: nowIST(), limited: Boolean(result.limited) };
 }
 
 /** Read one photo and store the answer. The path a newly-arrived photo takes. */
