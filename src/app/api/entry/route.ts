@@ -9,6 +9,7 @@ import { isValidInstant, validateIncome, type IncomeInput } from '@/lib/validati
 import { dayOf, nowIST } from '@/lib/time';
 import { parsePlace, placeInputs } from '@/lib/place';
 import { nameTransactionPlace, setTransactionPlace } from '@/lib/places';
+import { sweepSms } from '@/lib/sms-inbox';
 
 export const dynamic = 'force-dynamic';
 
@@ -169,6 +170,10 @@ export async function POST(req: Request): Promise<Response> {
       // after the reply: the Shortcut is one tap at a till and must not wait.
       else after(() => checkEntryAgainstPhoto(result.id, entry.id, 'ingest-token'));
     }
+
+    // Bank SMS that have waited long enough are settled now — after the reply,
+    // and after this entry exists, so the SMS for this same payment is matched to it.
+    after(() => sweepSms({ actor: 'sms-auto', via: 'ingest-token' }).catch(() => {}));
 
     return NextResponse.json({
       ok: true,

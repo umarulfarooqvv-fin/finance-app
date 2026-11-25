@@ -28,7 +28,7 @@ export type RecipeStep = {
 };
 
 export type Recipe = {
-  slug: 'spend' | 'income' | 'photo' | 'voice' | 'dictate' | 'family' | 'split';
+  slug: 'spend' | 'income' | 'photo' | 'voice' | 'dictate' | 'family' | 'split' | 'sms';
   title: string;
   /** One line on what it is for, in the user's terms. */
   why: string;
@@ -293,6 +293,32 @@ export const RECIPES: Recipe[] = [
       'A quicker version for the usual case: skip the split menu and leave split out — it goes to the newest split.',
       'Each expense is shared equally by everyone in the split; to share one among only some people, edit it on the Splits page.',
       'The same payment sent twice within a minute is saved once.',
+    ],
+  },
+
+  {
+    slug: 'sms',
+    title: 'Bank SMS → entries, by themselves',
+    why: 'Every UPI or card payment your bank texts you about reaches the app with no typing — and never twice when you log it yourself.',
+    path: '/api/sms',
+    contentType: 'application/json',
+    example: '{"text":"Rs.450.00 debited from your A/c XX2788 on 24-11-2026 14:32 to VPA shop@okaxis. UPI Ref 432112345678 -Federal Bank","from":"AD-FEDBNK"}',
+    fields: [
+      { name: 'text', required: true, note: 'The whole message — Shortcut Input, its Content.' },
+      { name: 'from', required: false, note: 'The sender, e.g. AD-FEDBNK. Helps tell which bank when the message does not say.' },
+    ],
+    steps: [
+      { action: 'Automation tab → New Automation → Message', detail: 'Message Contains "debited" (make a second one for "spent" if your card alerts say that). Sender: leave empty, or pick your bank.' },
+      { action: 'Run Immediately', detail: 'choose it, and turn Notify When Run off — otherwise iPhone asks every time' },
+      { action: 'Get Contents of URL', detail: 'POST to the address below, Request Body JSON: text = Shortcut Input (Content), from = Shortcut Input (Sender)' },
+      { action: 'Headers', detail: 'x-token' },
+    ],
+    notes: [
+      'NOT added at once. The app waits 30 minutes: if you log the same payment yourself (Daily Spent, a photo) in that time, the SMS is matched to it and nothing is added twice. After that it is added — the account from your bank labels in Settings, the category from your rules, or listed on Today as needing one.',
+      'When an entry of the same amount is on file that day but not at the same moment, the SMS is held on Today and Entries: "Add it" or "Already recorded".',
+      'Only a payment going OUT is kept. An OTP, a credit, a reminder that something will be debited, a money request — the reply says why and nothing is stored.',
+      'For the account to be filled in, add your bank\u2019s label in Settings → "What each bank calls your accounts", with the digits the SMS shows: "Federal 2788" → Fi.',
+      'The same SMS sent twice is one. The UPI reference identifies the payment.',
     ],
   },
 ];

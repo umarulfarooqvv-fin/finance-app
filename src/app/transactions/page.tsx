@@ -5,6 +5,8 @@ import { loadPlaces } from '@/lib/places';
 import type { DraftEntry } from '@/lib/draft-entries';
 import { autoAddedForPage, autoAddOn, loadDrafts, photoEntries, photoLinks } from '@/lib/draft-auto';
 import { PhotoEntries } from '@/components/photo-entries';
+import { after } from 'next/server';
+import { smsForPage, sweepSms } from '@/lib/sms-inbox';
 import { DraftEntries } from './draft-entries';
 import { photoNoticesForPage } from '@/lib/photo-check';
 import { tagNames } from '@/lib/tag-summary';
@@ -48,13 +50,16 @@ export default async function TransactionsPage({
   /* All three at once. A correction made moments ago makes the notices drop
      the cached snapshot, and currentSnapshot then loads again — so the rows
      still include it. Usually nothing is dropped and the warm one is reused. */
-  const [{ corrections, questions }, autoAdded, , photos] = await Promise.all([
+  const [{ corrections, questions }, autoAdded, , photos, sms] = await Promise.all([
     photoNoticesForPage(),
     // Entries made from photos without being asked — never quiet.
     autoAddedForPage(),
     getSnapshot(),
     photosByTransaction(),
+    smsForPage(),
   ]);
+  // Bank SMS whose wait is over become entries (or are matched/held) after this page is sent.
+  after(() => sweepSms({ actor: 'sms-auto', via: 'session' }).catch(() => {}));
   const { snap, today } = await currentSnapshot();
   // Apart from the snapshot, which never carries places — see lib/places.
   const places = await loadPlaces(snap.version);
@@ -149,7 +154,7 @@ export default async function TransactionsPage({
 
       <PhotoCorrections corrections={corrections} questions={questions} />
 
-      <PhotoEntries {...fromPhotos} />
+      <PhotoEntries {...fromPhotos} sms={sms} />
 
       <DraftEntries drafts={drafts} defaultTs={nowIST()} auto={autoAddOn()} stale={stale} />
 

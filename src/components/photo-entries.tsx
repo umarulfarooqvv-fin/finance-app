@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Camera, ChevronDown, ChevronUp, CircleHelp, History, MapPin, X } from 'lucide-react';
+import { Camera, ChevronDown, ChevronUp, CircleHelp, History, MapPin, MessageSquareText, X } from 'lucide-react';
 import { EditEntryButton } from '@/components/entry/entry-editor';
 import { captureSrc, SafeImage } from '@/components/capture-image';
 import { PlaceText } from '@/components/place-name';
@@ -17,6 +17,8 @@ import { ALL_METHODS } from '@/lib/types';
 import { PICKABLE_CATEGORIES } from '@/lib/payee-hint';
 import type { Hint } from '@/lib/payee-hint';
 import type { PhotoEntryRow } from '@/lib/draft-auto';
+import type { SmsItem } from '@/lib/sms-inbox';
+import { decideSmsAction } from '@/app/transactions/sms-actions';
 
 /* Entries the app made from photos without being asked.
 
@@ -99,12 +101,14 @@ const pick =
   'h-8 max-w-full rounded-[var(--radius-field)] border border-[var(--color-warn)] bg-[var(--color-surface)] px-2 text-xs text-[var(--color-ink)] disabled:opacity-50';
 
 export function PhotoEntries({
-  needs, added, unseen,
+  needs, added, unseen, sms = { held: [], waiting: 0 },
 }: {
   needs: PhotoEntryRow[];
   added: PhotoEntryRow[];
   /** How many were added since the notice was last acknowledged. */
   unseen: number;
+  /** Bank SMS held for a person (an entry may already be that payment), and how many still wait. */
+  sms?: { held: SmsItem[]; waiting: number };
 }) {
   const router = useRouter();
   const { notify } = useToast();
@@ -124,7 +128,15 @@ export function PhotoEntries({
     return () => window.removeEventListener('keydown', close);
   }, [zoomed]);
 
-  if (needs.length === 0 && unseen === 0) return null;
+  if (needs.length === 0 && unseen === 0 && sms.held.length === 0 && sms.waiting === 0) return null;
+
+  const decide = (item: SmsItem, add: boolean) =>
+    startTransition(async () => {
+      const res = await decideSmsAction({ id: item.id, add });
+      if (!res.ok) { notify('error', res.error); return; }
+      notify('success', add ? 'Added.' : 'Left out — already recorded.');
+      router.refresh();
+    });
 
   const fill = (r: PhotoEntryRow, field: 'method' | 'category', value: string) => {
     if (!value) return;
@@ -261,6 +273,51 @@ export function PhotoEntries({
         </section>
       ) : null}
 
+      {sms.held.length > 0 ? (
+        <section
+          aria-label="Bank SMS that may already be recorded"
+          className="mb-4 rounded-[var(--radius-card)] border border-[var(--color-warn)] p-3 sm:p-4"
+        >
+          <h2 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-warn)]">
+            <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" />
+            {sms.held.length === 1 ? 'A bank SMS may already be recorded' : `${sms.held.length} bank SMS may already be recorded`}
+          </h2>
+          <p className="mb-2 mt-0.5 text-[11px] text-[var(--color-ink-3)]">
+            An entry of the same amount is on file that day, so these were not added. Add one only if it is a different payment.
+          </p>
+          <ul className="flex flex-col gap-2">
+            {sms.held.map((h) => (
+              <li key={h.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[var(--radius-field)] bg-[var(--color-surface)] px-3 py-2 text-xs">
+                <span className="min-w-0 flex-1 basis-48">
+                  <span className="font-medium text-[var(--color-ink)]">{h.reading.payee || 'UPI payment'}</span>
+                  <span className="text-[var(--color-ink-3)]"> · </span>
+                  <Money value={h.reading.amount} size="sm" />
+                  <span className="mt-0.5 block text-[11px] text-[var(--color-ink-3)]">
+                    {when(h.reading.ts)}{h.reading.bank || h.reading.digits ? ` · ${[h.reading.bank, h.reading.digits ? `••${h.reading.digits}` : ''].filter(Boolean).join(' ')}` : ''}
+                  </span>
+                  {h.twin ? (
+                    <span className="mt-0.5 block text-[11px] text-[var(--color-warn)]">
+                      Looks like: {h.twin.remarks || 'an entry'} · {h.twin.method || 'no payment'} · {when(h.twin.ts)}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="flex shrink-0 gap-1.5">
+                  <Button size="sm" variant="secondary" disabled={pending} onClick={() => decide(h, false)}>Already recorded</Button>
+                  <Button size="sm" disabled={pending} onClick={() => decide(h, true)}>Add it</Button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {sms.waiting > 0 ? (
+        <p className="mb-3 flex items-center gap-1.5 text-[11px] text-[var(--color-ink-3)]">
+          <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" />
+          {sms.waiting === 1 ? '1 bank SMS is' : `${sms.waiting} bank SMS are`} waiting — added within half an hour unless you log the payment yourself.
+        </p>
+      ) : null}
+
       {unseen > 0 ? (
         <section
           aria-label="Entries added from photos"
@@ -269,7 +326,7 @@ export function PhotoEntries({
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <h2 className="flex min-w-0 flex-1 items-center gap-1.5 text-xs font-semibold text-[var(--color-ink)]">
               <Camera className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              {unseen === 1 ? 'An entry was added from your photo' : `${unseen} entries were added from your photos`}
+              {unseen === 1 ? 'An entry was added for you (photo or bank SMS)' : `${unseen} entries were added for you from photos and bank SMS`}
             </h2>
             {added.length > 0 ? (
               <button type="button" onClick={() => setShowAdded((s) => !s)}

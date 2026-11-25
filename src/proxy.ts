@@ -64,8 +64,9 @@ const PUBLIC_PATHS = [
     is exempted by accident.
 
     /api/share adds a family payment or a split expense from a Shortcut, and
-    checks INGEST_TOKEN itself, like the two above. */
-const PUBLIC_EXACT = ['/api/capture', '/api/voice', '/api/share'];
+    checks INGEST_TOKEN itself, like the two above. So does /api/sms, which
+    takes a bank's SMS alert from a Shortcut automation. */
+const PUBLIC_EXACT = ['/api/capture', '/api/voice', '/api/share', '/api/sms'];
 
 const COOKIE = 'app_session';
 const YEAR = 60 * 60 * 24 * 365;

@@ -39,6 +39,7 @@ test('every field a recipe documents is actually read by its route', () => {
     '/api/voice?format=text': voiceRoute,
     // The route hands the body to lib/share-intake, which reads the names.
     '/api/share': shareRoute,
+    '/api/sms': source('sms/route.ts'),
   };
 
   for (const r of RECIPES) {

@@ -388,6 +388,21 @@ without a person in two places, both asked for by the owner, both listed on
 Today and Entries until acknowledged. Automatic is acceptable only because
 it is never silent; keep it that way.
 
+**Bank SMS alerts become entries too** (`/api/sms`, INGEST_TOKEN,
+PIN-exempt; an iPhone Shortcut **Message** automation forwards every alert
+containing "debited"). `lib/bank-sms` (pure) reads one — amount, printed
+moment, bank and account digits (resolved through `bank_methods`, never
+guessed), payee, UPI reference — and refuses anything that is not a payment
+going out (OTP, credit, "will be debited", requests), storing nothing.
+`lib/sms-inbox` keeps it in `sms_inbox` and WAITS `SMS_WAIT_MINUTES` (30):
+the owner usually logs the same payment from Daily Spent a minute later, so
+acting at once would double it. After the wait, a SURE twin (`findTwin`) →
+matched, nothing added; a possible one → held on Today/Entries ("Add it" /
+"Already recorded", `decideSmsAction`); none → added with source `sms`, the
+owner's category rule if any, listed as needing a detail and in the
+auto-added log. Swept by each new SMS, each `/api/entry` and each Today or
+Entries render (`after()`); the entry id comes from the UPI reference.
+
 **The first: a row read off an inbox photo becomes an entry** — described
 above (`lib/draft-auto`), and never when it looks like an entry already on
 file.

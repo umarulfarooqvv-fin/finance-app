@@ -44,6 +44,10 @@ import type { Snapshot, Transaction } from '@/lib/types';
 
 /** `source` on every entry made from a photo's reading. */
 export const PHOTO_SOURCE = 'photo';
+/** `source` on every entry made from a bank SMS (lib/sms-inbox). */
+export const SMS_SOURCE = 'sms';
+/** Entries the app made by itself, listed together when a detail is missing. */
+export const AUTO_SOURCES = [PHOTO_SOURCE, SMS_SOURCE] as const;
 
 const LOG = 'photo_auto';
 /** A backlog's worth; anything older has been seen or is on Entries anyway. */
@@ -161,6 +165,18 @@ export async function readAutoAdded(): Promise<AutoAdded[]> {
   }
 }
 
+/** Note entries made without being asked, from anywhere — shown until "OK". */
+export async function noteAutoAdded(rows: { tx: string; rule?: string | null }[]): Promise<void> {
+  if (rows.length === 0) return;
+  const at = nowIST();
+  const ids = new Set(rows.map((r) => r.tx));
+  const list = (await readAutoAdded()).filter((x) => !ids.has(x.tx));
+  await writeConfigKey(LOG, [
+    ...rows.map((r) => ({ tx: r.tx, at, ...(r.rule ? { rule: r.rule } : {}) })),
+    ...list,
+  ].slice(0, KEEP));
+}
+
 async function rememberAdded(rows: RowDone[]): Promise<void> {
   const at = nowIST();
   const ids = new Set(rows.map((r) => r.tx));
@@ -252,7 +268,7 @@ export function photoEntries(
   log: AutoAdded[],
   links: PhotoLinks = { photos: {}, places: {} },
 ): { needs: PhotoEntryRow[]; added: PhotoEntryRow[]; unseen: number } {
-  const needs = needingDetail(snap.transactions, PHOTO_SOURCE);
+  const needs = needingDetail(snap.transactions, AUTO_SOURCES);
   const needy = new Set(needs.map((t) => t.id));
   const logged = new Set(log.filter((x) => !x.seen).map((x) => x.tx));
   const live = snap.transactions.filter((t) => logged.has(t.id) && !t.deleted && t.ts);
@@ -276,7 +292,7 @@ export async function fillFromRules(rules: CategoryRule[], ctx: Actor): Promise<
   const today = dayOf(nowIST());
   const snap = await getSnapshot({ force: true });
   const filled: { tx: string; rule: string }[] = [];
-  for (const t of needingDetail(snap.transactions, PHOTO_SOURCE)) {
+  for (const t of needingDetail(snap.transactions, AUTO_SOURCES)) {
     if (t.category.trim()) continue;
     const rule = ruleFor(t.remarks, rules);
     if (!rule) continue;

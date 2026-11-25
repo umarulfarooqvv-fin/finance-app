@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { after } from 'next/server';
+import { smsForPage, sweepSms } from '@/lib/sms-inbox';
 import { cardsView, currentSnapshot, forecastView } from '@/lib/views';
 import { monthSummary, priorWindow, recentActivity } from '@/lib/analytics';
 import type { StatementRow } from '@/lib/statement';
@@ -66,7 +68,9 @@ export default async function TodayPage({
      ago makes photoNoticesForPage drop the cached snapshot, and then
      currentSnapshot below loads again — so the balances still include it. In
      the usual case nothing was dropped and the warmed snapshot is reused. */
-  const [{ corrections, questions }, autoAdded] = await Promise.all([photoNoticesForPage(), autoAddedForPage(), getSnapshot()]);
+  const [{ corrections, questions }, autoAdded, , sms] = await Promise.all([photoNoticesForPage(), autoAddedForPage(), getSnapshot(), smsForPage()]);
+  // Bank SMS whose wait is over become entries (or are matched/held) after this page is sent.
+  after(() => sweepSms({ actor: 'sms-auto', via: 'session' }).catch(() => {}));
   const { snap, today } = await currentSnapshot();
   // Both go through the cached selectors: forecast() calls statementView()
   // internally, so without the dedupe the engine would run twice per render.
@@ -114,7 +118,7 @@ export default async function TodayPage({
       <PhotoCorrections corrections={corrections} questions={questions} />
 
       {/* And entries made from photos without being asked. */}
-      <PhotoEntries {...photoEntries(snap, autoAdded, links)} />
+      <PhotoEntries {...photoEntries(snap, autoAdded, links)} sms={sms} />
 
       {empty ? (
         <Panel>

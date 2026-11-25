@@ -285,9 +285,10 @@ export function gapErrors(input: ReturnType<typeof entryInput>, today: string): 
   return Object.keys(errors).length ? errors : null;
 }
 
-/** Entries added from a photo that still lack what paid or what it was for. */
-export function needingDetail(transactions: Transaction[], source: string): Transaction[] {
+/** Entries the app added by itself (from a photo, a bank SMS) that still lack what paid or what it was for. */
+export function needingDetail(transactions: Transaction[], source: string | readonly string[]): Transaction[] {
+  const sources: readonly string[] = typeof source === 'string' ? [source] : source;
   return transactions
-    .filter((t) => !t.deleted && t.ts && t.source === source && (!t.method.trim() || !t.category.trim()))
+    .filter((t) => !t.deleted && t.ts && sources.includes(t.source ?? '') && (!t.method.trim() || !t.category.trim()))
     .sort((a, b) => (a.ts! < b.ts! ? 1 : -1));
 }
