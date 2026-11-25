@@ -175,10 +175,10 @@ export function PhotoEntries({
         >
           <h2 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-warn)]">
             <CircleHelp className="h-3.5 w-3.5" aria-hidden="true" />
-            {needs.length === 1 ? 'An entry from a photo needs a detail' : `${needs.length} entries from photos need a detail`}
+            {needs.length === 1 ? 'An entry needs a detail' : `${needs.length} entries need a detail`}
           </h2>
           <p className="mb-2 mt-0.5 text-[11px] text-[var(--color-ink-3)]">
-            Already added with what the photo showed. Without a category an entry is in no spending total yet.
+            Already added with what the photo, SMS or statement showed. Without a category an entry is in no spending total yet.
             Tick <span className="font-medium text-[var(--color-ink-2)]">Always</span> before choosing and every
             payment to that name gets the same category ·{' '}
             <Link href="/settings#category-rules" className="text-[var(--color-accent)]">Your rules</Link>

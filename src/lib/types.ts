@@ -12,16 +12,23 @@ export const CARD_NAMES = ['Edge', 'One Card', 'ICICI', 'Coral', 'Scapia', 'Supe
 export type CardName = (typeof CARD_NAMES)[number];
 
 /** Money sources that are not credit cards — no debt, money leaves at once.
-    `Perks` is reward points; it settles a card bill without costing cash. */
-export const BANK_METHODS = ['Fi', 'Jupiter', 'Cash', 'Perks', 'SBI', 'RBL', 'Canara', 'IPPB'] as const;
+    `Perks` is reward points; it settles a card bill without costing cash.
+    `Cirqle` is the owner's freelance business's own accounts (HDFC, Kotak):
+    they sometimes pay his card bills directly. It is a source, NOT one of his
+    accounts — it is not in `accounts`, so it never enters his balances or net
+    worth, while a card bill it paid still clears that card's debt. */
+export const BANK_METHODS = ['Fi', 'Jupiter', 'Cash', 'Perks', 'SBI', 'RBL', 'Canara', 'IPPB', 'Cirqle'] as const;
 export type BankMethod = (typeof BANK_METHODS)[number];
 
 export type Method = CardName | BankMethod | (string & {});
 
-/** Categories that represent Farooq's own consumption. */
+/** Categories that represent Farooq's own consumption.
+    `Unknown` is money that certainly left (a statement says so) for a reason
+    no longer remembered: counted as spending so totals stay honest, shown
+    under its own name, and never asked about again by "needs a detail". */
 export const SPEND_CATEGORIES = [
   'Family', 'Food', 'Fuel', 'Personal', 'Gifts/Donations', 'Maintenance',
-  'Entertainment', 'Surcharge', 'Taxes', 'Medicine', 'Groceries', 'Credit Return',
+  'Entertainment', 'Surcharge', 'Taxes', 'Medicine', 'Groceries', 'Credit Return', 'Unknown',
 ] as const;
 
 /** Categories that move money without being consumption. */

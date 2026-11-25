@@ -46,8 +46,10 @@ import type { Snapshot, Transaction } from '@/lib/types';
 export const PHOTO_SOURCE = 'photo';
 /** `source` on every entry made from a bank SMS (lib/sms-inbox). */
 export const SMS_SOURCE = 'sms';
+/** `source` on every entry added from a bank or card statement the owner checked. */
+export const STATEMENT_SOURCE = 'statement';
 /** Entries the app made by itself, listed together when a detail is missing. */
-export const AUTO_SOURCES = [PHOTO_SOURCE, SMS_SOURCE] as const;
+export const AUTO_SOURCES = [PHOTO_SOURCE, SMS_SOURCE, STATEMENT_SOURCE] as const;
 
 const LOG = 'photo_auto';
 /** A backlog's worth; anything older has been seen or is on Entries anyway. */

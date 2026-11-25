@@ -110,6 +110,20 @@ per-request dedupe.
 | `validation.ts` | Field-level rules shared by every write |
 | `statement-report.ts` | One card statement explained (`/cards/<card>/report`): own spend vs lent, categories, days, and whether each lending came back |
 
+### Cirqle, Unknown, and entries from statements
+
+- **`Cirqle`** is a payment SOURCE (in `BANK_METHODS`), not one of the
+  owner's accounts: his freelance business's HDFC and Kotak accounts
+  sometimes pay his card bills directly (via CRED). It is deliberately absent
+  from `accounts`, so it never enters his balances or net worth, while a card
+  bill it paid still clears that card.
+- **`Unknown`** (a spend category): money a statement proves left, for a
+  reason no longer remembered — counted as spending, shown by name, and not
+  asked about again by "needs a detail".
+- Entries added after checking a statement carry source **`statement`**
+  (`STATEMENT_SOURCE`) and join photo and SMS entries in "needs a detail"
+  (`AUTO_SOURCES`) when their category is blank.
+
 ### Definitions that are easy to get wrong
 
 - **Spend means money consumed.** It excludes card bill payments (the charge
