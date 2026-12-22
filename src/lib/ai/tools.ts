@@ -7,6 +7,7 @@ import {
 import { creditLedger } from '@/lib/credit';
 import { forecast } from '@/lib/forecast';
 import { statementView } from '@/lib/statement';
+import { looseIncludes } from '@/lib/search-text';
 import type { Day } from '@/lib/time';
 import type { Snapshot } from '@/lib/types';
 
@@ -30,13 +31,14 @@ import type { Snapshot } from '@/lib/types';
 const DATE = { type: 'string', description: 'Date as YYYY-MM-DD' } as const;
 
 /** Trim a row to what is useful in an answer, and cap the volume. */
-function slim(rows: { ts: string | null; amount: number | null; method: string; category: string; remarks: string; kind: string }[], limit = 60) {
+function slim(rows: { ts: string | null; amount: number | null; method: string; category: string; remarks: string; merchant?: string; kind: string }[], limit = 60) {
   return rows.slice(0, limit).map((t) => ({
     date: t.ts?.slice(0, 10) ?? null,
     amount: t.amount,
     method: t.method,
     category: t.category,
     remarks: t.remarks,
+    ...(t.merchant ? { merchant: t.merchant } : {}),
     kind: t.kind,
   }));
 }
@@ -107,11 +109,12 @@ export function buildTools(snapshot: Snapshot, today: Day) {
   const searchTransactions = betaTool({
     name: 'search_transactions',
     description:
-      'Find individual transactions by free text in the remarks, and/or by category, payment method, or date range. Use when the question is about specific purchases rather than totals.',
+      'Find individual transactions by free text in the remarks or merchant, and/or by merchant, category, payment method, or date range. Use when the question is about specific purchases rather than totals.',
     inputSchema: {
       type: 'object',
       properties: {
-        query: { type: 'string', description: 'Text to look for in the remarks, case-insensitive' },
+        query: { type: 'string', description: 'Text to look for in the remarks or merchant, case-insensitive' },
+        merchant: { type: 'string', description: 'Who was paid, in full or in part. Older entries may have no merchant, so try query as well.' },
         category: { type: 'string' },
         method: { type: 'string' },
         from: DATE,
@@ -121,11 +124,12 @@ export function buildTools(snapshot: Snapshot, today: Day) {
       additionalProperties: false,
     },
     run: async (input) => {
-      const q = input as { query?: string; category?: string; method?: string; from?: string; to?: string; minAmount?: number };
+      const q = input as { query?: string; merchant?: string; category?: string; method?: string; from?: string; to?: string; minAmount?: number };
       const needle = q.query?.toLowerCase().trim();
       const hits = snapshot.transactions.filter((t) => {
         if (t.deleted || !t.ts) return false;
-        if (needle && !`${t.remarks} ${t.category} ${t.method}`.toLowerCase().includes(needle)) return false;
+        if (needle && !`${t.remarks} ${t.merchant ?? ''} ${t.category} ${t.method}`.toLowerCase().includes(needle)) return false;
+        if (q.merchant && !looseIncludes(t.merchant ?? '', q.merchant)) return false;
         if (q.category && t.category !== q.category) return false;
         if (q.method && t.method !== q.method) return false;
         if (q.from && t.ts < `${q.from}T00:00:00`) return false;

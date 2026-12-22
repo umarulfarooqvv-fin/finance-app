@@ -5,6 +5,9 @@ import { Page, PageHeader } from '@/components/layout/page-header';
 import { Panel, SectionTitle } from '@/components/ui/primitives';
 import { AccountSettings, CardSettings } from './settings-client';
 import { BankMethodSettings } from './bank-methods-client';
+import { ReturnSenderSettings } from './return-senders-client';
+import { sendersFrom } from '@/lib/return-senders';
+import { creditLedger } from '@/lib/credit';
 import { CategoryRuleSettings } from './category-rules-client';
 import { rulesFrom } from '@/lib/category-rules';
 import { PICKABLE_CATEGORIES } from '@/lib/payee-hint';
@@ -108,6 +111,23 @@ export default async function SettingsPage() {
           When two rules match, the one with more words wins. A rule only fills a BLANK category on an
           entry from a photo &mdash; it never changes one the photo showed or you chose. &ldquo;Call
           it&rdquo; goes in front of the name: &ldquo;Tea shop (NIBRASIL HAQ P)&rdquo;.
+        </p>
+      </Panel>
+
+      <Panel className="mt-4 scroll-mt-4" as="section">
+        <span id="return-senders" />
+        <SectionTitle>Who pays you back</SectionTitle>
+        <p className="mb-3 text-xs text-[var(--color-ink-2)]">
+          When a bank SMS or a statement shows money from one of these names, it is recorded as a
+          Credit Return from that person, and settles their oldest lending first.
+        </p>
+        <ReturnSenderSettings
+          senders={sendersFrom(snap.config)}
+          people={creditLedger(snap).people.map((p) => p.person)}
+        />
+        <p className="mt-3 text-[11px] text-[var(--color-ink-3)]">
+          Write the name or UPI id as the bank prints it. Leave the person empty for money that should
+          never be recorded, such as your own other account. Anyone not listed is asked about first.
         </p>
       </Panel>
 

@@ -36,6 +36,8 @@ export type SmsReading = {
   payee: string;
   /** UPI or bank reference number — the same payment, however many times it is sent. */
   ref: string | null;
+  /** 'in' when the money ARRIVED — `payee` is then who sent it. Absent means it went out. */
+  direction?: 'in';
 };
 
 export type SmsResult = { ok: true; reading: SmsReading } | { ok: false; reason: string };
@@ -108,6 +110,29 @@ function readPayee(text: string): string {
   return '';
 }
 
+/* Did money ARRIVE? Anything that says it also left an account is a payment
+   out: "A/c XX1 debited for Rs 75; SOME SHOP credited" is a spend, and so is
+   the note that a transfer reached its beneficiary. */
+function isIncoming(body: string): boolean {
+  if (/\b(debited|debit|spent|withdrawn|purchase|beneficiary)\b/i.test(body)) return false;
+  if (/\b(?:sent|paid)\s+(?:to\s+)?you\b/i.test(body)) return true;
+  if (/\b(?:sent|paid|transferred)\s+(?:rs\b|inr\b|₹|to\b|from\b|using\b|via\b)/i.test(body)) return false;
+  return /\b(credited|received|deposited)\b/i.test(body);
+}
+
+/** Who sent it, as printed — a UPI id, a "UPI/P2A/…/NAME" tail, or the words after "from"/"by". */
+function readPayer(text: string): string {
+  const upiPath = /UPI\/P2[AM]\/\d+\/([^/\n]+?)(?:\/|\s{2,}|\s+(?:not you|avl|bal|ref|-)|\.|$)/i.exec(text);
+  if (upiPath) return upiPath[1]!.trim();
+  const vpa = /\b(?:from|by|vpa|upi id)\s*[:-]?\s*(?:vpa\s*)?([\w.-]+@[\w.]+)/i.exec(text);
+  if (vpa) return vpa[1]!.replace(/\.$/, '');
+  for (const m of text.matchAll(/\b(?:from|by)\s+(?:mr\.?\s+|mrs\.?\s+|ms\.?\s+)?([A-Za-z][A-Za-z0-9 &'.-]{1,40}?)(?=\s+(?:on|ref|refno|upi|via|using|to|in|into|avl|not|if|for|is|was|has|sent|\d)\b|[.,;(]|\s+-\s|$)/gi)) {
+    const name = m[1]!.trim();
+    if (!/^(?:your|a\/?c|ac|acct|account|rs|inr|the|upi|neft|imps|transfer|cash)\b/i.test(name)) return name;
+  }
+  return '';
+}
+
 export function readBankSms(text: string, received: string, sender = ''): SmsResult {
   const body = text.replace(/\s+/g, ' ').trim();
   if (!body) return { ok: false, reason: 'The message was empty.' };
@@ -115,10 +140,12 @@ export function readBankSms(text: string, received: string, sender = ''): SmsRes
   if (/\b(will be debited|to be debited|is due|due on|due date|requested|request(?:ed)? money|collect request|mandate|autopay (?:set|registered)|reminder|declined|failed|reversed|refund)\b/i.test(body)) {
     return { ok: false, reason: 'Not a completed payment going out.' };
   }
-  const out = /\b(debited|debit(?:ed)? by|spent|sent|paid|withdrawn|purchase|txn of|transaction of)\b/i.test(body);
-  if (!out) return { ok: false, reason: /\bcredited\b/i.test(body) ? 'Money coming in — only payments going out are read.' : 'No payment going out in this message.' };
+  const incoming = isIncoming(body);
+  if (incoming && /\bcredit card\b/i.test(body)) return { ok: false, reason: 'A credit to a card, not money from someone.' };
+  const out = !incoming && /\b(debited|debit(?:ed)? by|spent|sent|paid|withdrawn|purchase|txn of|transaction of)\b/i.test(body);
+  if (!out && !incoming) return { ok: false, reason: 'No completed payment in this message.' };
 
-  const amt = /(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i.exec(body) ?? /\bdebited (?:by|for)\s*([\d,]+(?:\.\d{1,2})?)/i.exec(body);
+  const amt = /(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i.exec(body) ?? /\b(?:debited|credited) (?:by|for|with)\s*([\d,]+(?:\.\d{1,2})?)/i.exec(body);
   const amount = amt ? Number(amt[1]!.replace(/,/g, '')) : NaN;
   if (!(amount > 0)) return { ok: false, reason: 'No amount in the message.' };
 
@@ -139,8 +166,9 @@ export function readBankSms(text: string, received: string, sender = ''): SmsRes
       bank,
       digits: acct?.[1] ?? null,
       card: /\b(credit card|card ending|card no|card xx|debit card)\b/i.test(body) || /\bspent\b/i.test(body),
-      payee: readPayee(body),
+      payee: incoming ? readPayer(body) : readPayee(body),
       ref: ref?.[1] ?? null,
+      ...(incoming ? { direction: 'in' as const } : {}),
     },
   };
 }

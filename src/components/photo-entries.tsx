@@ -141,13 +141,13 @@ export function PhotoEntries({
   const fill = (r: PhotoEntryRow, field: 'method' | 'category', value: string) => {
     if (!value) return;
     startTransition(async () => {
-      if (field === 'category' && always[r.id] && r.remarks.trim()) {
+      if (field === 'category' && always[r.id] && r.payee.trim()) {
         // A rule for the name, which fills this entry and every other one waiting.
         const description = (desc[r.id] ?? '').trim();
-        const res = await addCategoryRuleAction({ words: r.remarks, category: value, ...(description ? { description } : {}) });
+        const res = await addCategoryRuleAction({ words: r.payee, category: value, ...(description ? { description } : {}) });
         if (!res.ok) { notify('error', res.error); return; }
         const others = res.data.filled - 1;
-        notify('success', `Every “${r.remarks}” is now ${value}${description ? `, called “${description}”` : ''}${others > 0 ? ` · ${others} more filled` : ''}.`);
+        notify('success', `Every “${r.payee}” is now ${value}${description ? `, called “${description}”` : ''}${others > 0 ? ` · ${others} more filled` : ''}.`);
       } else {
         const res = await fillEntryAction({ id: r.id, [field]: value });
         if (!res.ok) { notify('error', res.error); return; }
@@ -196,7 +196,7 @@ export function PhotoEntries({
                     <span className="text-[var(--color-ink-3)]"> · </span>
                     <Money value={r.amount} size="sm" />
                     <span className="mt-0.5 block text-[11px] text-[var(--color-ink-3)]">
-                      {when(r.ts)}{r.method ? ` · ${r.method}` : ''}{r.category ? ` · ${r.category}` : ''}
+                      {r.payee && !r.remarks.includes(r.payee) ? `${r.payee} · ` : ''}{when(r.ts)}{r.method ? ` · ${r.method}` : ''}{r.category ? ` · ${r.category}` : ''}
                     </span>
                     <Where r={r} />
                   </span>
@@ -228,9 +228,9 @@ export function PhotoEntries({
                       {PICKABLE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
                     </select>
                   ) : null}
-                  {!r.category && r.remarks.trim() ? (
+                  {!r.category && r.payee.trim() ? (
                     <label
-                      title={`Use the category you choose for every payment to “${r.remarks}”, now and from now on`}
+                      title={`Use the category you choose for every payment to “${r.payee}”, now and from now on`}
                       className="inline-flex h-8 cursor-pointer items-center gap-1 px-1 text-[11px] text-[var(--color-ink-2)]"
                     >
                       <input
@@ -238,7 +238,7 @@ export function PhotoEntries({
                         checked={always[r.id] ?? false}
                         disabled={pending}
                         onChange={(e) => setAlways((a) => ({ ...a, [r.id]: e.target.checked }))}
-                        aria-label={`Always use this category for ${r.remarks}`}
+                        aria-label={`Always use this category for ${r.payee}`}
                         className="h-3.5 w-3.5 accent-[var(--color-accent)]"
                       />
                       Always
@@ -255,10 +255,10 @@ export function PhotoEntries({
                       disabled={pending}
                       maxLength={80}
                       placeholder="optional — e.g. Tea shop"
-                      aria-label={`Description for every payment to ${r.remarks}`}
+                      aria-label={`Description for every payment to ${r.payee}`}
                       className="h-8 min-w-0 flex-1 basis-40 rounded-[var(--radius-field)] border border-[var(--color-line)] bg-[var(--color-surface)] px-2 text-xs text-[var(--color-ink)]"
                     />
-                    <span className="basis-full sm:basis-auto">then choose the category. Kept as “{(desc[r.id] ?? '').trim() || 'Tea shop'} ({r.remarks})”.</span>
+                    <span className="basis-full sm:basis-auto">then choose the category. Kept as “{(desc[r.id] ?? '').trim() || 'Tea shop'} ({r.remarks || r.payee})”.</span>
                   </label>
                 ) : null}
               </li>

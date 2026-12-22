@@ -71,12 +71,12 @@ function mostUsed(rows: Transaction[], pick: (t: Transaction) => string, allowed
 
 /** What earlier entries to the same payee were filed under, for each blank. */
 export function payeeHint(entry: Transaction, transactions: Transaction[]): PayeeHint {
-  const key = payeeKey(entry.remarks);
+  const key = payeeKey(entry.merchant ?? entry.remarks);
   const needCategory = !entry.category.trim();
   const needMethod = !entry.method.trim();
   if (!key || (!needCategory && !needMethod)) return { category: null, method: null };
 
-  const earlier = transactions.filter((t) => t.id !== entry.id && !t.deleted && samePayee(key, payeeKey(t.remarks)));
+  const earlier = transactions.filter((t) => t.id !== entry.id && !t.deleted && (samePayee(key, payeeKey(t.remarks)) || samePayee(key, payeeKey(t.merchant ?? ''))));
   return {
     category: needCategory ? mostUsed(earlier, (t) => t.category, PICKABLE_CATEGORIES) : null,
     method: needMethod ? mostUsed(earlier, (t) => t.method, ALL_METHODS) : null,

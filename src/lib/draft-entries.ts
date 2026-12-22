@@ -1,5 +1,7 @@
 import { parseImport } from '@/lib/import-parse';
-import { described, ruleFor, type CategoryRule } from '@/lib/category-rules';
+import { described, ruleFor, ruleWords, type CategoryRule } from '@/lib/category-rules';
+import { payeeKey } from '@/lib/payee-hint';
+import { normaliseMerchant } from '@/lib/merchant';
 import { PROMPT_EXAMPLE_WHEN } from '@/lib/import-prompt';
 import { dateFromReading } from '@/lib/capture-entry';
 import { foldForSearch } from '@/lib/search-text';
@@ -67,6 +69,8 @@ export type DraftEntry = {
   method: string;
   category: string;
   remarks: string;
+  /** Who was paid, as read — or the name the owner's rule knew. '' when neither. */
+  merchant: string;
   tags: string[];
   /** Amount, payment and category are all known. */
   complete: boolean;
@@ -205,9 +209,8 @@ export function draftEntries(
       const parroted = row.day === PROMPT_EXAMPLE_WHEN.day && row.time === PROMPT_EXAMPLE_WHEN.time;
       // The owner's rule for the name: its category fills a blank one only;
       // its description goes in front of the name the photo showed.
-      const rule = ruleFor(row.remarks, rules);
-      const category = row.category || rule?.category || '';
-      const remarks = described(row.remarks, rule);
+      const read = withRuleFor(row, rules);
+      const { rule, category, remarks, merchant } = read;
       const ruleUsed = rule && (!row.category || remarks !== row.remarks) ? rule : null;
       pending.push({
         key: `${c.id}\u0000${row.raw}`,
@@ -218,6 +221,7 @@ export function draftEntries(
         method: row.method,
         category,
         remarks,
+        merchant,
         tags: row.tags,
         complete: amount != null && Boolean(row.method) && Boolean(category),
         dateNote: parroted
@@ -266,9 +270,32 @@ export function draftEntries(
   return out.sort((a, b) => (a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0));
 }
 
+/**
+ * A read row with the owner's rule applied: the rule looks at who was paid
+ * first, then at the description. A description that is nothing but a name a
+ * rule knows IS who was paid; one that merely contains it is left as it is.
+ */
+export function withRuleFor(
+  row: { remarks: string; category: string; merchant: string },
+  rules: CategoryRule[],
+): { rule: CategoryRule | null; category: string; remarks: string; merchant: string } {
+  const byMerchant = row.merchant ? ruleFor(row.merchant, rules) : null;
+  const rule = byMerchant ?? ruleFor(row.remarks, rules);
+  const name = ruleWords(row.remarks);
+  return {
+    rule,
+    category: row.category || rule?.category || '',
+    remarks: described(row.remarks || row.merchant, rule),
+    merchant: row.merchant || (rule && payeeKey(name) === payeeKey(rule.words) ? normaliseMerchant(name) : ''),
+  };
+}
+
 /** The entry a draft row saves as. */
-export function entryInput(d: { ts: Instant; amount: number | null; method: string; category: string; remarks: string; tags: string[] }) {
-  return { amount: d.amount, method: d.method, category: d.category, remarks: joinTags(d.remarks, d.tags), ts: d.ts };
+export function entryInput(d: { ts: Instant; amount: number | null; method: string; category: string; remarks: string; tags: string[]; merchant?: string }) {
+  return {
+    amount: d.amount, method: d.method, category: d.category, remarks: joinTags(d.remarks, d.tags), ts: d.ts,
+    ...(d.merchant ? { merchant: d.merchant } : {}),
+  };
 }
 
 /**

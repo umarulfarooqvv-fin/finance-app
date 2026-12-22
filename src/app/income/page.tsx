@@ -1,5 +1,9 @@
 import Link from 'next/link';
 import { headers } from 'next/headers';
+import { after } from 'next/server';
+import { smsForPage, sweepSms } from '@/lib/sms-inbox';
+import { MoneyInNotice } from '@/components/money-in';
+import { moneyInAccounts, peopleOf } from '@/lib/money-in-view';
 import { getSnapshot } from '@/lib/snapshot';
 import { incomeBetween } from '@/lib/analytics';
 import { creditLedger } from '@/lib/credit';
@@ -37,7 +41,8 @@ export default async function IncomePage({
   const sp = await searchParams;
   const showDeleted = sp.deleted === '1';
 
-  const snap = await getSnapshot();
+  const [snap, { moneyIn }] = await Promise.all([getSnapshot(), smsForPage()]);
+  after(() => sweepSms({ actor: 'sms-auto', via: 'session' }).catch(() => {}));
   const today = dayOf(snap.loadedAt);
 
   /* The Shortcut needs a URL it can paste. Taken from the request rather than
@@ -114,6 +119,8 @@ export default async function IncomePage({
           />
         </StatGrid>
       </Panel>
+
+      <MoneyInNotice {...moneyIn} accounts={moneyInAccounts(moneyIn.held, snap)} people={peopleOf(moneyIn.held, snap)} />
 
       <Panel padded={false}>
         <div className="p-4 sm:p-5">

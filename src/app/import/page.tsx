@@ -3,6 +3,7 @@ import { getSnapshot } from '@/lib/snapshot';
 import { nowIST } from '@/lib/time';
 import { ALL_CATEGORIES, ALL_METHODS, INCOME_ACCOUNTS, INCOME_SOURCES } from '@/lib/types';
 import { creditLedger } from '@/lib/credit';
+import { sendersFrom } from '@/lib/return-senders';
 import { bankMethodsFrom } from '@/lib/bank-methods';
 import { describeVision, visionConfig } from '@/lib/ai/vision';
 import { readAiUsage } from '@/lib/ai/usage-store';
@@ -50,6 +51,8 @@ export default async function ImportPage() {
         visionLabel={vision.label}
         aiUsage={aiUsage}
         tagList={tagNames(snap)}
+        merchantsOn={snap.merchants === true}
+        senders={sendersFrom(snap.config)}
         incomeAccounts={[...INCOME_ACCOUNTS]}
         incomeSources={[...INCOME_SOURCES]}
         debtors={creditLedger(snap).people

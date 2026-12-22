@@ -6,11 +6,12 @@ export const dynamic = 'force-dynamic';
 
 /* ===========================================================================
    A bank's SMS alert, forwarded by an iPhone Shortcut automation
-   ("When I get a message containing debited → Get Contents of URL").
+   ("When I get a message containing debited → Get Contents of URL"; another for credited).
 
    Body: JSON {"text": "<the message>", "from": "<sender>"}, or the message
-   itself as plain text. Only a payment going out is kept (lib/bank-sms); the
-   reply says why anything else was not.
+   itself as plain text. Only a completed payment, out or in, is kept
+   (lib/bank-sms); the reply says why anything else was not. Money in becomes
+   a Credit Return when the sender is known, and a question when not.
 
    It is NOT an entry yet: lib/sms-inbox waits SMS_WAIT_MINUTES (30) for the
    same payment to be logged by hand or from a photo, then adds it, drops it
@@ -50,7 +51,7 @@ export async function POST(req: Request): Promise<Response> {
     after(async () => {
       try {
         const r = await sweepSms({ actor: 'sms-auto', via: 'ingest-token' });
-        if (r.added || r.held || r.matched) { revalidatePath('/'); revalidatePath('/transactions'); }
+        if (r.added || r.held || r.matched) { revalidatePath('/'); revalidatePath('/transactions'); revalidatePath('/income'); }
       } catch (err) {
         console.error('[sms] sweep', err instanceof Error ? err.message : err);
       }
@@ -60,7 +61,9 @@ export async function POST(req: Request): Promise<Response> {
     return NextResponse.json({
       ok: true,
       kept: true,
-      message: got.fresh
+      message: got.fresh && got.incoming
+        ? `Got it. Money in: recorded in ${wait} min if you named the sender, or listed for you to answer.`
+        : got.fresh
         ? `Got it. Added in ${wait} min unless you log it yourself first.`
         : 'Already received.',
     });

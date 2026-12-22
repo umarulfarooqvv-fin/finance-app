@@ -13,7 +13,8 @@ import { Badge, cx, Empty, Money } from '@/components/ui/primitives';
 import { TransactionDialog, type EditableTransaction } from './transaction-dialog';
 import { mapsUrl } from '@/lib/place';
 import { PlaceText } from '@/components/place-name';
-import { deleteTransactionAction, restoreTransactionAction } from './actions';
+import { deleteTransactionAction, restoreTransactionAction, setMerchantAction } from './actions';
+import { inputClass } from '@/components/ui/field';
 import { tagEntriesAction } from '@/app/tags/actions';
 import { TagChips, TagInput } from '@/components/entry/tag-input';
 import { SelectBox, SelectionControls, useSelection } from '@/components/ui/selection';
@@ -43,8 +44,10 @@ export type DayGroup = {
 };
 
 export function TransactionsClient({
-  groups, defaultTs, nowIso, toolbar, tagList, matchedIds,
+  groups, defaultTs, nowIso, toolbar, tagList, merchants, matchedIds,
 }: {
+  /** Merchants in use, most used first; null when the database has no merchant column yet. */
+  merchants: string[] | null;
   /** Tags in use, most used first — offered when tagging a selection. */
   tagList: string[];
   /** Every entry the current filters match, across all pages — so a whole
@@ -71,6 +74,7 @@ export function TransactionsClient({
      what belonged to it, tag them in one go. */
   const [selecting, setSelecting] = useState(false);
   const [toAdd, setToAdd] = useState<string[]>([]);
+  const [merchantFor, setMerchantFor] = useState('');
   // The rows in the order shown, which is what a Shift-click range runs along.
   const order = useMemo(() => groups.flatMap((g) => g.rows.filter((r) => !r.deleted).map((r) => r.id)), [groups]);
   // Scoped to what the filters match: change the filter and anything ticked
@@ -78,7 +82,7 @@ export function TransactionsClient({
   const sel = useSelection(order, { keys: selecting, scope: matchedIds });
   const selected = sel.selected;
   const toggle = sel.set;
-  const stopSelecting = () => { setSelecting(false); sel.deselectAll(); setToAdd([]); };
+  const stopSelecting = () => { setSelecting(false); sel.deselectAll(); setToAdd([]); setMerchantFor(''); };
 
   // The tags already on what is ticked — the ones that can be taken off.
   const selectedTags = (() => {
@@ -105,6 +109,19 @@ export function TransactionsClient({
         ? `Took ${what} off ${changed} ${changed === 1 ? 'entry' : 'entries'}.`
         : `Tagged ${changed} ${changed === 1 ? 'entry' : 'entries'} ${what}.`);
       setToAdd([]);
+      router.refresh();
+    });
+  }
+
+  function applyMerchant() {
+    const ids = [...selected];
+    const name = merchantFor.trim();
+    if (ids.length === 0 || !name) return;
+    startTransition(async () => {
+      const r = await setMerchantAction({ ids, merchant: name });
+      if (!r.ok) { notify('error', r.error); return; }
+      notify('success', `“${name}” set on ${r.data.changed} ${r.data.changed === 1 ? 'entry' : 'entries'}.`);
+      setMerchantFor('');
       router.refresh();
     });
   }
@@ -208,6 +225,28 @@ export function TransactionsClient({
                 Tag {selected.size || ''}
               </Button>
             </div>
+            {merchants ? (
+              <form
+                className="flex flex-wrap items-center gap-2"
+                onSubmit={(e) => { e.preventDefault(); applyMerchant(); }}
+              >
+                <input
+                  value={merchantFor}
+                  onChange={(e) => setMerchantFor(e.target.value)}
+                  list="merchants-in-use"
+                  maxLength={120}
+                  placeholder="Merchant for all of these"
+                  aria-label="Merchant for the selected entries"
+                  className={cx(inputClass(), 'h-9 min-w-0 flex-1 basis-56 py-1 text-xs')}
+                />
+                <datalist id="merchants-in-use">
+                  {merchants.slice(0, 300).map((m) => <option key={m} value={m} />)}
+                </datalist>
+                <Button size="sm" type="submit" disabled={pending || selected.size === 0 || !merchantFor.trim()}>
+                  Set merchant
+                </Button>
+              </form>
+            ) : null}
             {selectedTags.length > 0 ? (
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--color-ink-2)]">
                 Take off:
@@ -233,7 +272,7 @@ export function TransactionsClient({
               className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-accent)]"
             >
               <CheckSquare className="h-3.5 w-3.5" aria-hidden="true" />
-              Select to tag
+              {merchants ? 'Select to tag or name' : 'Select to tag'}
             </button>
           </div>
         )}
@@ -259,6 +298,7 @@ export function TransactionsClient({
           <div className="hidden items-center gap-x-3 border-b border-[var(--color-line)] px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--color-ink-3)] sm:flex">
             <span className="w-11 shrink-0">Time</span>
             <span className="min-w-0 flex-1">Description</span>
+            {merchants ? <span className="hidden w-36 shrink-0 lg:block">Merchant</span> : null}
             <span className="w-28 shrink-0">Category</span>
             <span className="w-20 shrink-0">Method</span>
             <span className="w-24 shrink-0 text-right">Amount</span>
@@ -334,6 +374,9 @@ export function TransactionsClient({
                         column. */}
                     <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                       <span className="min-w-0 max-w-full truncate">{t.remarks || t.category}</span>
+                      {t.merchant && !t.remarks.includes(t.merchant) ? (
+                        <span className="min-w-0 max-w-full truncate text-[11px] text-[var(--color-ink-3)] lg:hidden">{t.merchant}</span>
+                      ) : null}
                       <TagChips tags={t.tags} className="min-w-0 max-w-full" />
                       {t.deleted ? <Badge tone="bad">deleted</Badge> : null}
                       {t.isFuture ? <Badge tone="neutral">upcoming</Badge> : null}
@@ -369,6 +412,11 @@ export function TransactionsClient({
                       ) : null}
                     </span>
 
+                    {merchants ? (
+                      <span className="hidden w-36 shrink-0 truncate text-xs text-[var(--color-ink-2)] lg:block" title={t.merchant || undefined}>
+                        {t.merchant || '\u2014'}
+                      </span>
+                    ) : null}
                     <span className="hidden w-28 shrink-0 truncate text-xs text-[var(--color-ink-3)] sm:block">
                       {t.category}
                     </span>

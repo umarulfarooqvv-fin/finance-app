@@ -21,6 +21,7 @@ import { foldForSearch } from '@/lib/search-text';
 import { createTransactionAction, setPlaceAction, updateTransactionAction } from './actions';
 import { addCategoryRuleAction } from './draft-actions';
 import { ruleWords } from '@/lib/category-rules';
+import { sameMerchant, type MerchantUse } from '@/lib/merchant';
 import { PICKABLE_CATEGORIES } from '@/lib/payee-hint';
 import { formatPlace, mapsUrl, type Place } from '@/lib/place';
 import { PlaceAddress, usePlaceName } from '@/components/place-name';
@@ -56,11 +57,16 @@ export type EditableTransaction = {
   remarks: string;
   /** Required: an edit that forgot them would save the entry without its tags. */
   tags: string[];
+  /** Who was paid, '' when not known. */
+  merchant?: string;
   /** Where it was spent, when known. */
   place?: Place | null;
   /** Where the entry came from — 'photo' offers to remember its category for the name. */
   source?: string;
 };
+
+/** Entries the app made by itself — the ones a rule for the name applies to. */
+const AUTO = ['photo', 'sms', 'statement'];
 
 type ExistingPhoto = { id: string; bytes: number };
 
@@ -101,7 +107,7 @@ type Props = {
 };
 
 const blank = (ts: string) => ({
-  amount: '', method: '', category: '', remarks: '', ts, tags: [] as string[],
+  amount: '', method: '', category: '', remarks: '', merchant: '', ts, tags: [] as string[],
 });
 
 /** A draft's set fields, as form strings. Nulls and undefineds are dropped so
@@ -204,17 +210,20 @@ export function TransactionDialog({
   const [pairs, setPairs] = useState<EntryPair[]>([]);
   const [history, setHistory] = useState<RemarkSuggestion[] | null>(null);
   const [tagList, setTagList] = useState<string[]>([]);
+  /** Merchants used before. Null = not loaded, or no such column yet: the field stays hidden. */
+  const [merchants, setMerchants] = useState<MerchantUse[] | null>(null);
 
   useEffect(() => {
     if (!open) return;
     let live = true;
     void fetch('/api/remarks')
       .then((r) => r.json())
-      .then((j: { ok: boolean; suggestions?: RemarkSuggestion[]; pairs?: EntryPair[]; tags?: string[] }) => {
+      .then((j: { ok: boolean; suggestions?: RemarkSuggestion[]; pairs?: EntryPair[]; tags?: string[]; merchants?: MerchantUse[] | null }) => {
         if (!live || !j.ok) return;
         setPairs(j.pairs ?? []);
         setHistory(j.suggestions ?? []);
         setTagList(j.tags ?? []);
+        setMerchants(j.merchants ?? null);
       })
       .catch(() => {
         // Hints are a convenience. Losing them must not break the form, so a
@@ -236,7 +245,16 @@ export function TransactionDialog({
       : null;
   }, [form.remarks, history]);
 
-  const shownPairs = remarkPair ? [remarkPair] : pairs;
+  /* The same, for a merchant paid before. The wording is the closer evidence
+     when both are known. */
+  const merchantPair = useMemo(() => {
+    const hit = form.merchant.trim() ? merchants?.find((m) => sameMerchant(m.name, form.merchant)) : undefined;
+    return hit?.method && hit.category
+      ? { method: hit.method, category: hit.category, weight: 0, count: hit.used, lastOn: hit.last.slice(0, 10) }
+      : null;
+  }, [form.merchant, merchants]);
+
+  const shownPairs = remarkPair ? [remarkPair] : merchantPair ? [merchantPair] : pairs;
 
   /* The draft is read through a ref, and `draft` is deliberately NOT a
      dependency of the effect below. A caller passing an inline object literal
@@ -262,6 +280,7 @@ export function TransactionDialog({
             method: editing.method,
             category: editing.category,
             remarks: editing.remarks,
+            merchant: editing.merchant ?? '',
             ts: editing.ts,
             tags: editing.tags,
           }
@@ -414,8 +433,9 @@ export function TransactionDialog({
   }, [form]);
 
   /* The name a payment screen showed, as the entry was opened — what a rule
-     looks for. Only for entries made from a photo: rules apply to those. */
-  const ruleName = editing?.source === 'photo' ? ruleWords(editing.remarks) : '';
+     looks for. Only for entries the app made itself: rules apply to those. */
+  const ruleName = editing && AUTO.includes(editing.source ?? '')
+    ? editing.merchant || ruleWords(editing.remarks) : '';
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -426,8 +446,12 @@ export function TransactionDialog({
        neither can drift into saving an expression as text. */
     /* Tags are stored inside the remarks, as "[Banglore Trip]" — see
        lib/user-tags. Joined here, once, for the create and the edit alike. */
-    const { tags, ...fields } = form;
-    const payload = { ...fields, amount: amountToSubmit(form.amount), remarks: joinTags(form.remarks, tags) };
+    const { tags, merchant, ...fields } = form;
+    /* An edit mentions the merchant only when it changed: left out, the server
+       leaves it alone — and before migration 004 there is nowhere to put it. */
+    const named = merchant.trim() !== (editing?.merchant ?? '').trim() ? { merchant: merchant.trim() } : {};
+    const payload = {
+      ...named, ...fields, amount: amountToSubmit(form.amount), remarks: joinTags(form.remarks, tags) };
 
     startTransition(async () => {
       let savedId: string | undefined;
@@ -572,7 +596,7 @@ export function TransactionDialog({
           pairs={shownPairs}
           method={form.method}
           category={form.category}
-          note={remarkPair ? `\u201c${form.remarks.trim()}\u201d is usually` : undefined}
+          note={remarkPair ? `\u201c${form.remarks.trim()}\u201d is usually` : merchantPair ? `\u201c${form.merchant.trim()}\u201d was last` : undefined}
           onPick={({ method, category }) => {
             setForm((f) => ({ ...f, method, category }));
             setUncertain((u) => u.filter((x) => x !== 'method' && x !== 'category'));
@@ -633,6 +657,30 @@ export function TransactionDialog({
             </label>
           ) : null}
         </Field>
+
+        {merchants ? (
+          <Field
+            label="Merchant"
+            htmlFor="merchant"
+            error={errors['merchant']}
+            hint="Optional — the shop or person who was paid"
+          >
+            <input
+              id="merchant"
+              name="merchant"
+              value={form.merchant}
+              onChange={(e) => set('merchant')(e.target.value)}
+              list="merchant-names"
+              maxLength={120}
+              autoComplete="off"
+              aria-invalid={Boolean(errors['merchant'])}
+              className={inputClass(errors['merchant'])}
+            />
+            <datalist id="merchant-names">
+              {merchants.map((m) => <option key={m.name} value={m.name} />)}
+            </datalist>
+          </Field>
+        ) : null}
 
         <Field
           label="Tags"

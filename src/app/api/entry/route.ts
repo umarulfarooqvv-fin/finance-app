@@ -3,6 +3,7 @@ import { invalidateSnapshot } from '@/lib/snapshot';
 import { insert, logEvent } from '@/lib/supabase';
 import { normaliseEntry, toRow } from '@/lib/entry';
 import { buildIncomeRow, incomeIdFromContent } from '@/lib/income';
+import { insertEntry } from '@/lib/transactions';
 import { attachPhoto } from '@/lib/captures';
 import { checkEntryAgainstPhoto } from '@/lib/photo-check';
 import { isValidInstant, validateIncome, type IncomeInput } from '@/lib/validation';
@@ -124,6 +125,7 @@ export async function POST(req: Request): Promise<Response> {
       method: body['method'],
       category: body['category'],
       remarks: body['remarks'],
+      merchant: body['merchant'],
       ts: isValidInstant(explicitTs) ? explicitTs : null,
     });
 
@@ -133,7 +135,7 @@ export async function POST(req: Request): Promise<Response> {
 
     // Upsert: the id is derived from the content, so a Shortcut that retries
     // on a flaky connection updates the same row instead of double-counting.
-    await insert('transactions', [toRow(entry)], { upsert: true });
+    await insertEntry(toRow(entry));
     invalidateSnapshot();
     await logEvent('entry.transaction', { id: entry.id, amount: entry.amount, kind: entry.kind });
 

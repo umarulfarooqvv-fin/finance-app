@@ -40,10 +40,31 @@ describe('reading a bank SMS', () => {
     });
   });
 
-  it('refuses what is not a payment going out — and says why', () => {
+  it('money coming in: who sent it, and that it arrived', () => {
+    const got = (t: string) => { const r = readBankSms(t, NOW); if (!r.ok) throw new Error(r.reason); return r.reading; };
+    expect(got('Rs.500 credited to your A/c XX2788 on 25-11-2026 14:20:10 by VPA friend@ybl. UPI Ref 432112345678 -Federal Bank'))
+      .toMatchObject({ direction: 'in', amount: 500, digits: '2788', payee: 'friend@ybl', ref: '432112345678', ts: '2026-11-25T14:20:10' });
+    expect(got('INR 75.00 credited A/c no. XX9911 25-11-26, 13:05:44 UPI/P2A/432177778888/A FRIEND Not you? SMS BLOCKUPI'))
+      .toMatchObject({ direction: 'in', amount: 75, payee: 'A FRIEND' });
+    expect(got('A FRIEND sent you Rs 900 via UPI').direction).toBe('in');
+    expect(got('Received Rs.1,200.00 in your A/c XX2788 from A FRIEND on 25-11-26')).toMatchObject({ direction: 'in', amount: 1200, payee: 'A FRIEND' });
+    expect(got('Your A/c XX2788 is credited with Rs 300 by cash deposit').payee).toBe('');
+  });
+
+  it('a payment out that also says "credited" is never money in', () => {
+    const r = readBankSms('A/c XX2788 debited for Rs 75.00 on 25-11-26; SOME SHOP credited. UPI:432177778888', NOW);
+    expect(r).toMatchObject({ ok: true });
+    expect(r.ok && r.reading.direction).toBeUndefined();
+    // A transfer out reaching the other side, a card bill received, and a refund.
+    const no = (t: string) => expect(readBankSms(t, NOW)).toMatchObject({ ok: false });
+    no('Your NEFT of Rs 5,000 has been credited to the beneficiary account on 25-11-26');
+    no('Payment of Rs 5,000 received on your Credit Card XX1006');
+    no('Refund of Rs 200 credited to your A/c XX2788');
+  });
+
+  it('refuses what is not a completed payment — and says why', () => {
     const no = (t: string) => readBankSms(t, NOW);
     expect(no('Your OTP for UPI is 123456. Do not share.')).toMatchObject({ ok: false, reason: expect.stringMatching(/OTP/) });
-    expect(no('Rs.500 credited to your A/c XX2788 by VPA abc@ybl')).toMatchObject({ ok: false, reason: expect.stringMatching(/coming in/) });
     expect(no('Rs.6,172 will be debited from your A/c XX2788 on 01-12-26 towards CRED')).toMatchObject({ ok: false });
     expect(no('ABC has requested money Rs 200 from you on UPI')).toMatchObject({ ok: false });
     expect(no('Hello, your parcel is on the way')).toMatchObject({ ok: false });

@@ -71,6 +71,7 @@ export const RECIPES: Recipe[] = [
       { name: 'method', required: true, note: 'Where the money came FROM — Fi, Coral, Cash…' },
       { name: 'category', required: true, note: 'What it was for — Food, Fuel, Family…' },
       { name: 'remarks', required: false, note: 'A short description.' },
+      { name: 'merchant', required: false, note: 'Who was paid — the shop or person.' },
       { name: 'ts', required: false, note: 'When it happened. Defaults to now.' },
       { name: 'lat', required: false, note: 'Where — latitude, as the x-lat header (or a field). From Get Current Location.' },
       { name: 'lon', required: false, note: 'Longitude, as the x-lon header (or a field).' },
@@ -309,6 +310,7 @@ export const RECIPES: Recipe[] = [
     ],
     steps: [
       { action: 'Automation tab → New Automation → Message', detail: 'Message Contains "debited" (make a second one for "spent" if your card alerts say that). Sender: leave empty, or pick your bank.' },
+      { action: 'Make a second one for "credited"', detail: 'the same steps. Money from people under Settings → "Who pays you back" becomes a Credit Return; anyone else is listed for you to answer.' },
       { action: 'Run Immediately', detail: 'choose it, and turn Notify When Run off — otherwise iPhone asks every time' },
       { action: 'Get Contents of URL', detail: 'POST to the address below, Request Body JSON: text = Shortcut Input (Content), from = Shortcut Input (Sender)' },
       { action: 'Headers', detail: 'x-token' },
@@ -316,7 +318,7 @@ export const RECIPES: Recipe[] = [
     notes: [
       'NOT added at once. The app waits 30 minutes: if you log the same payment yourself (Daily Spent, a photo) in that time, the SMS is matched to it and nothing is added twice. After that it is added — the account from your bank labels in Settings, the category from your rules, or listed on Today as needing one.',
       'When an entry of the same amount is on file that day but not at the same moment, the SMS is held on Today and Entries: "Add it" or "Already recorded".',
-      'Only a payment going OUT is kept. An OTP, a credit, a reminder that something will be debited, a money request — the reply says why and nothing is stored.',
+      'Only a completed payment is kept, going out or coming in. An OTP, a credit to a card, a reminder that something will be debited, a money request — the reply says why and nothing is stored.',
       'For the account to be filled in, add your bank\u2019s label in Settings → "What each bank calls your accounts", with the digits the SMS shows: "Federal 2788" → Fi.',
       'The same SMS sent twice is one. The UPI reference identifies the payment.',
     ],

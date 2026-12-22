@@ -2,6 +2,7 @@ import { splitTags } from '@/lib/user-tags';
 import { classify } from '@/lib/classify';
 import type { TablesInsert } from '@/types/database';
 import { nowIST, type Instant } from '@/lib/time';
+import { normaliseMerchant } from '@/lib/merchant';
 import type { Transaction } from '@/lib/types';
 
 /* ===========================================================================
@@ -16,6 +17,8 @@ export type EntryInput = {
   method: string | null | undefined;
   category: string | null | undefined;
   remarks?: string | null | undefined;
+  /** Who was paid. Not part of the id: naming it later is not a second entry. */
+  merchant?: string | null | undefined;
   /** Overrides the server clock; used by the importer. */
   ts?: Instant | null;
 };
@@ -51,6 +54,7 @@ export async function normaliseEntry(input: EntryInput, source = 'shortcut'): Pr
   // a tag. Classified on the words alone, as the loader does.
   const remarks = (input.remarks ?? '').trim();
   const split = splitTags(remarks);
+  const merchant = normaliseMerchant(input.merchant);
   const ts = input.ts ?? nowIST();
 
   const cls = classify({ method, category, remarks: split.text });
@@ -62,6 +66,7 @@ export async function normaliseEntry(input: EntryInput, source = 'shortcut'): Pr
     method,
     category,
     remarks,
+    ...(merchant ? { merchant } : {}),
     userTags: split.tags,
     kind: cls.kind,
     cardAffected: cls.cardAffected,
@@ -85,6 +90,7 @@ export function toRow(e: NormalisedEntry): TablesInsert<'transactions'> {
     method: e.method,
     category: e.category,
     remarks: e.remarks,
+    ...(e.merchant ? { merchant: e.merchant } : {}),
     kind: e.kind,
     card_affected: e.cardAffected,
     card_direction: e.cardDirection,

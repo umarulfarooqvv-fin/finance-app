@@ -72,6 +72,8 @@ export type ImportInput = {
     method: string;
     category: string;
     remarks: string;
+    /** Who was paid, when the source said. */
+    merchant?: string;
   }[];
   /** Money received, saved as income. */
   income?: {

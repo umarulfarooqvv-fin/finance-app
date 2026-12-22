@@ -1,3 +1,4 @@
+import { normaliseMerchant } from '@/lib/merchant';
 import { splitTags } from '@/lib/user-tags';
 import { evaluateAmount } from '@/lib/calc';
 import { foldForSearch } from '@/lib/search-text';
@@ -59,6 +60,8 @@ export type ImportRow = {
   category: string;
   /** The description, without its tags. */
   remarks: string;
+  /** Who was paid, when the source printed it — see lib/merchant. '' when not. */
+  merchant: string;
   /** "[Banglore Trip]" written in the description — see lib/user-tags. */
   tags: string[];
   /** What still needs a person. Empty means ready to save. */
@@ -220,6 +223,7 @@ export function parseImport(
       return;
     }
 
+    const { rest: words, merchant } = takeMerchant(rest);
     const issues: ImportIssue[] = [];
 
     /* The method column may hold the BANK's own label — "Federal 2788" — rather
@@ -260,13 +264,24 @@ export function parseImport(
       category,
       // Everything after the four known columns, so a description containing a
       // pipe survives instead of being cut at it. A [Tag] in it is a tag.
-      remarks: splitTags(rest.join(' | ')).text,
-      tags: splitTags(rest.join(' | ')).tags,
+      remarks: splitTags(words.join(' | ')).text,
+      merchant,
+      tags: splitTags(words.join(' | ')).tags,
       issues,
     }));
   });
 
   return { rows, skipped };
+}
+
+/* The merchant is a LABELLED last column ("merchant: K K Bakery"), never the
+   sixth by position: a description may itself hold a pipe, and its tail must
+   not be taken for a name. */
+function takeMerchant(cells: string[]): { rest: string[]; merchant: string } {
+  const m = /^merchant\s*[:=]\s*(.*)$/i.exec(cells.at(-1) ?? '');
+  if (!m) return { rest: cells, merchant: '' };
+  const name = normaliseMerchant(m[1]);
+  return { rest: cells.slice(0, -1), merchant: /^unreadable$/i.test(name) ? '' : name };
 }
 
 /* A whole batch pasted as ONE line — what an assistant's answer becomes when
@@ -320,6 +335,7 @@ function fromGpay(text: string, bankMethods: BankMethods): ImportParse {
       methodRaw: m.account,
       category: '',
       remarks: m.party,
+      merchant: normaliseMerchant(m.party),
       tags: [],
       issues,
     }));
@@ -358,6 +374,7 @@ function fromFederal(text: string, bankMethods: BankMethods): ImportParse {
       methodRaw: label,
       category: read.category,
       remarks: read.label,
+      merchant: normaliseMerchant(read.payee),
       tags: [],
       issues: [...(account ? [] : (['unknown-method'] as ImportIssue[])), ...(read.category ? [] : (['no-category'] as ImportIssue[]))],
     });

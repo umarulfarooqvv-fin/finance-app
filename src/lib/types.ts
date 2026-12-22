@@ -93,6 +93,8 @@ export type Transaction = {
   category: string;
   /** What the entry says, without its tags — see lib/user-tags. */
   remarks: string;
+  /** Who was paid, when known (lib/merchant). Absent when it is not. */
+  merchant?: string;
   /** Occasions it belongs to: "Banglore Trip". Stored in the remarks as [Tag]. */
   userTags: string[];
   kind: TxKind;
@@ -170,6 +172,8 @@ export type Snapshot = {
   cards: Card[];
   accounts: Account[];
   config: Record<string, unknown>;
+  /** False until db/migrations/004_merchant.sql is run — the merchant field is then hidden. */
+  merchants?: boolean;
   /** The store's monotonic version this snapshot was built from. */
   version: number;
   /** When it was built (IST wall clock). */

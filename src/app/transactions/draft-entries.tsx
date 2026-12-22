@@ -314,6 +314,7 @@ export function DraftEntries({
           method: editing.method,
           category: editing.category,
           remarks: editing.remarks,
+          merchant: editing.merchant,
           tags: editing.tags,
         } : null}
         note="A draft read from the photo. Check every field before adding."

@@ -1,6 +1,7 @@
 import type { FieldErrors } from '@/lib/action-result';
 import { MAX_AMOUNT, parseUserAmount } from '@/lib/money';
 import { daysInMonth } from '@/lib/time';
+import { MAX_MERCHANT } from '@/lib/merchant';
 import { ALL_CATEGORIES, ALL_METHODS, isCard } from '@/lib/types';
 
 /* ===========================================================================
@@ -28,6 +29,8 @@ export type TransactionInput = {
   method: string;
   category: string;
   remarks?: string;
+  /** Who was paid. Left out = not known, or on an edit, leave it as it is; '' clears it. */
+  merchant?: string;
   /** IST wall clock, "YYYY-MM-DDTHH:MM:SS". */
   ts: string;
 };
@@ -110,6 +113,9 @@ export function validateTransaction(input: TransactionInput, today: string): Fie
 
   if ((input.remarks ?? '').length > MAX_REMARKS) {
     errors['remarks'] = `Keep remarks under ${MAX_REMARKS} characters.`;
+  }
+  if ((input.merchant ?? '').length > MAX_MERCHANT) {
+    errors['merchant'] = `Keep the merchant under ${MAX_MERCHANT} characters.`;
   }
 
   return Object.keys(errors).length ? errors : null;
