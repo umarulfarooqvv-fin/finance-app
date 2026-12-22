@@ -194,3 +194,17 @@ test('the voice Shortcut reaches /api/voice, which checks its own token', async 
   // Exact: nothing below it is exempted by accident.
   assert.equal(passedThrough(await proxy(req('/api/voice/anything'))), false);
 });
+
+test('a connected assistant reaches /api/mcp and its sign-in, and nothing around them', async () => {
+  process.env['APP_ACCESS_KEY'] = PIN;
+  for (const path of [
+    '/api/mcp', '/connect?client_id=x', '/api/oauth/approve', '/api/oauth/register', '/api/oauth/token',
+    '/.well-known/oauth-authorization-server', '/.well-known/oauth-protected-resource',
+    '/.well-known/oauth-protected-resource/api/mcp',
+  ]) {
+    assert.ok(passedThrough(await proxy(req(path))), `${path} must be reachable without a cookie`);
+  }
+  for (const path of ['/api/mcp/anything', '/api/oauth', '/connect/anything', '/settings']) {
+    assert.equal(passedThrough(await proxy(req(path))), false, `${path} must stay behind the PIN`);
+  }
+});

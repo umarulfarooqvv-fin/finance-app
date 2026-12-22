@@ -73,7 +73,9 @@ export default async function InboxPage() {
   }));
 
   const waiting = [
-    voices.length ? `${voices.length} voice ${voices.length === 1 ? 'note' : 'notes'}` : '',
+    voices.length
+      ? `${voices.length} ${voices.some((v) => v.via === 'assistant') ? 'draft' : 'voice note'}${voices.length === 1 ? '' : 's'}`
+      : '',
     captures.length || !voices.length ? `${captures.length} ${captures.length === 1 ? 'photo' : 'photos'}` : '',
   ].filter(Boolean).join(' and ');
 

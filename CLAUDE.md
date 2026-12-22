@@ -282,6 +282,20 @@ linked instead of recorded twice.
   one day is a real thing that happens, and set matching would drop the second.
   The sync inserts and updates; it never deletes.
 
+- **Assistants over MCP: `POST /api/mcp`** (`lib/mcp`; setup in
+  `docs/ASSISTANTS.md`). Claude, ChatGPT or Gemini can use `/ask`'s eight
+  read tools and `add_to_inbox`, which leaves a draft in `voice_drafts`
+  (`via: 'assistant'`). **No tool may save, edit or delete an entry** — an
+  assistant also reads mail and web pages, and those can tell it to do things.
+  `protocol.ts` is pure and answers both the `initialize` generation and
+  2026-07-28. Sign-in is OAuth written by hand (`oauth.ts`, pure): `/connect`
+  asks for the PIN every time, codes go only to known assistants
+  (`redirectOwner`, plus `MCP_REDIRECT_HOSTS`), registration stores nothing,
+  and tokens are random with only hashes kept in `ai_connections` in
+  `app_config`. That key is saved by revision (`store.ts`), never through
+  `writeConfigKey`: devices renew at the same moment. With no PIN set it
+  refuses everyone.
+
 ## Voice entry and the AI layer
 
 Two separate paths, with different requirements:

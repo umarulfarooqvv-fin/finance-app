@@ -16,6 +16,10 @@ import { headers } from 'next/headers';
 import { PasskeySettings } from './passkeys-client';
 import { readPasskeys, relyingParty } from '@/lib/passkeys';
 import { relockMinutes } from '@/lib/unlock';
+import { AssistantSettings } from './assistants-client';
+import { mcpUrl } from '@/lib/mcp/oauth';
+import { readConnections } from '@/lib/mcp/store';
+import { dayOf, formatDay, nowIST } from '@/lib/time';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,10 +40,20 @@ export default async function SettingsPage() {
   const tabsMode = jar.get(TABS_MODE_COOKIE)?.value === 'auto' ? 'auto' : 'fixed';
   const needsReview = snap.transactions.filter((t) => t.needsReview).length;
   const cards = snap.cards.map((c) => ({ ...c, color: cardColor(c.slot) }));
-  const { rpId } = relyingParty(await headers());
+  const { rpId, origin } = relyingParty(await headers());
   const passkeys = (await readPasskeys()).map((p) => ({
     id: p.id, name: p.name, createdAt: p.createdAt, lastUsedAt: p.lastUsedAt ?? null, here: p.rpId === rpId,
   }));
+
+  /* Null when it cannot be read: an empty list would say nothing is connected.
+     One waiting on its first token has not finished signing in. */
+  const assistants = await readConnections().then(
+    (s) => s.list.filter((c) => c.refresh.length > 0).map((c) => ({
+      id: c.id, name: c.name, host: c.host,
+      added: formatDay(dayOf(c.createdAt)), lastUsed: formatDay(dayOf(nowIST(new Date(c.lastUsed * 1000)))),
+    })),
+    () => null,
+  );
 
   return (
     <Page>
@@ -116,6 +130,16 @@ export default async function SettingsPage() {
           nothing biometric ever reaches the app, only a one-time signature.
         </p>
         <PasskeySettings rows={passkeys} locked={Boolean(process.env.APP_ACCESS_KEY)} minutes={relockMinutes()} />
+      </Panel>
+
+      <Panel className="mt-4 scroll-mt-4" as="section">
+        <span id="assistants" />
+        <SectionTitle>AI assistants</SectionTitle>
+        <p className="mb-3 text-xs text-[var(--color-ink-2)]">
+          Ask about your money from Claude or another assistant, or tell it what you spent. It can read, and leave
+          drafts in your Inbox; it cannot save, change or delete an entry.
+        </p>
+        <AssistantSettings rows={assistants} url={mcpUrl(origin)} locked={Boolean(process.env.APP_ACCESS_KEY)} />
       </Panel>
 
       <Panel className="mt-4">

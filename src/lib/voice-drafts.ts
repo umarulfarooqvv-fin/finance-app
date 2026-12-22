@@ -14,19 +14,25 @@ import { readConfigKey, writeConfigKey } from '@/lib/config';
    Only the TEXT is kept — what was heard and what was read from it. The
    recording itself is never stored.
 
+   A draft an assistant was asked to add (Claude and the like, lib/mcp/tools)
+   waits in the same list for the same reason.
+
    In app_config beside the other small lists, bounded, and removed when used
    or discarded.
    =========================================================================== */
 
 const KEY = 'voice_drafts';
-const KEEP = 30;
+/** The most that wait at once; past it the oldest drops off. */
+export const DRAFTS_KEPT = 30;
 
 export type VoiceDraft = {
   id: string;
   /** When it was spoken — the moment the note arrived. */
   ts: string;
-  /** 'audio' — a recording, read by the AI; 'dictation' — the iPhone's own text. */
-  via: 'audio' | 'dictation';
+  /** 'audio' — a recording, read by the AI; 'dictation' — the iPhone's own text;
+      'assistant' — sent by a connected assistant, named in `by`. */
+  via: 'audio' | 'dictation' | 'assistant';
+  by?: string;
   /** What was heard, in English (a Malayalam note arrives translated). */
   heard: string;
   amount: string | null;
@@ -45,13 +51,18 @@ export async function readVoiceDrafts(): Promise<VoiceDraft[]> {
   }
 }
 
+/** For a change: a failed read must stop it, or saving would empty the list. */
+export async function readVoiceDraftsOrThrow(): Promise<VoiceDraft[]> {
+  return (await readConfigKey<VoiceDraft[]>(KEY)) ?? [];
+}
+
 export async function saveVoiceDraft(draft: VoiceDraft): Promise<void> {
-  const list = await readVoiceDrafts();
-  await writeConfigKey(KEY, [draft, ...list.filter((d) => d.id !== draft.id)].slice(0, KEEP));
+  const list = await readVoiceDraftsOrThrow();
+  await writeConfigKey(KEY, [draft, ...list.filter((d) => d.id !== draft.id)].slice(0, DRAFTS_KEPT));
 }
 
 export async function forgetVoiceDraft(id: string): Promise<void> {
-  const list = await readVoiceDrafts();
+  const list = await readVoiceDraftsOrThrow();
   await writeConfigKey(KEY, list.filter((d) => d.id !== id));
 }
 
