@@ -31,7 +31,7 @@ import { CommandPalette, CommandTrigger } from '@/components/layout/command-pale
 
 /** Routes that render without app chrome. The lock screen must show nothing
     of the app behind it — not even the shape of the navigation. */
-const BARE_ROUTES = ['/lock'];
+const BARE_ROUTES = ['/lock', '/connect'];
 const isBare = (pathname: string) =>
   BARE_ROUTES.some((r) => pathname === r || pathname.startsWith(`${r}/`));
 

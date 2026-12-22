@@ -11,7 +11,8 @@ import type { VoiceDraft } from '@/lib/voice-drafts';
 import { forgetVoiceDraftAction } from './actions';
 
 /* ===========================================================================
-   Voice notes from the iPhone, waiting to be checked and added.
+   Voice notes from the iPhone, and drafts sent by a connected assistant,
+   waiting to be checked and added.
 
    Each shows WHAT WAS HEARD beside what was read from it, because the one
    error speech makes most — "fifty for" heard as fifty-four — is invisible in
@@ -19,6 +20,10 @@ import { forgetVoiceDraftAction } from './actions';
    form with every field filled and the words above it; nothing is saved until
    Add entry.
    =========================================================================== */
+
+/** How it got here: "Heard", "Dictated", "From Claude". */
+const origin = (d: VoiceDraft) =>
+  d.via === 'audio' ? 'Heard' : d.via === 'dictation' ? 'Dictated' : `From ${d.by ?? 'an assistant'}`;
 
 export function VoiceDrafts({ drafts }: { drafts: VoiceDraft[] }) {
   const router = useRouter();
@@ -38,7 +43,7 @@ export function VoiceDrafts({ drafts }: { drafts: VoiceDraft[] }) {
 
   const note = (d: VoiceDraft) => {
     const unsure = d.uncertain.length ? ` Not sure of: ${d.uncertain.join(', ')}.` : '';
-    return `${d.via === 'audio' ? 'Heard' : 'Dictated'}: "${d.heard}". Check the amount against it before adding.${unsure}`;
+    return `${origin(d)}: "${d.heard}". Check the amount against it before adding.${unsure}`;
   };
 
   return (
@@ -46,7 +51,7 @@ export function VoiceDrafts({ drafts }: { drafts: VoiceDraft[] }) {
       <SectionTitle>
         <span className="inline-flex items-center gap-1.5">
           <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-          Voice notes · {drafts.length}
+          {drafts.some((d) => d.via === 'assistant') ? 'Drafts to check' : 'Voice notes'} · {drafts.length}
         </span>
       </SectionTitle>
 
@@ -67,7 +72,7 @@ export function VoiceDrafts({ drafts }: { drafts: VoiceDraft[] }) {
                 {d.remarks ? <span className="truncate text-[var(--color-ink)]">{d.remarks}</span> : null}
               </p>
               <p className="mt-0.5 line-clamp-2 text-[11px] text-[var(--color-ink-3)]">
-                {d.via === 'audio' ? 'Heard' : 'Dictated'} &ldquo;{d.heard}&rdquo; · {d.ts.slice(11, 16)}
+                {origin(d)} &ldquo;{d.heard}&rdquo; · {d.ts.slice(11, 16)}
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
@@ -77,8 +82,8 @@ export function VoiceDrafts({ drafts }: { drafts: VoiceDraft[] }) {
               </Button>
               <Button
                 variant="ghost" size="icon" disabled={pending}
-                onClick={() => forget(d.id, 'Voice note discarded.')}
-                aria-label="Discard this voice note"
+                onClick={() => forget(d.id, 'Draft discarded.')}
+                aria-label="Discard this draft"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               </Button>

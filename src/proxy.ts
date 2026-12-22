@@ -65,8 +65,20 @@ const PUBLIC_PATHS = [
 
     /api/share adds a family payment or a split expense from a Shortcut, and
     checks INGEST_TOKEN itself, like the two above. So does /api/sms, which
-    takes a bank's SMS alert from a Shortcut automation. */
-const PUBLIC_EXACT = ['/api/capture', '/api/voice', '/api/share', '/api/sms'];
+    takes a bank's SMS alert from a Shortcut automation.
+
+    /api/mcp is where a connected assistant (Claude, ChatGPT, Gemini) asks its
+    questions, and it checks that assistant's own token. The rest are how one
+    signs in, before it has a token: /connect shows no figures and its form,
+    /api/oauth/approve, checks the PIN itself; the others hand out nothing
+    without a code that form issued. All refuse when no PIN is set. */
+const PUBLIC_EXACT = [
+  '/api/capture', '/api/voice', '/api/share', '/api/sms',
+  '/api/mcp', '/connect',
+  '/api/oauth/approve', '/api/oauth/register', '/api/oauth/token',
+  '/.well-known/oauth-authorization-server', '/.well-known/oauth-protected-resource',
+  '/.well-known/oauth-protected-resource/api/mcp',
+];
 
 const COOKIE = 'app_session';
 const YEAR = 60 * 60 * 24 * 365;

@@ -31,7 +31,8 @@ export function AppLock() {
   const [locked, setLocked] = useState(false);
 
   useEffect(() => {
-    if (pathname.startsWith('/lock')) return;
+    // Neither shows any figures, and /connect asks for the PIN itself.
+    if (pathname.startsWith('/lock') || pathname === '/connect') return;
     const minutes = relockMinutes();
     if (!minutes) return;
     const limit = minutes * 60_000;
