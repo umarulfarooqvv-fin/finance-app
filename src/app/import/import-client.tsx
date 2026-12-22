@@ -4,6 +4,7 @@ import { joinTags, uniqueTags } from '@/lib/user-tags';
 import { TagInput } from '@/components/entry/tag-input';
 import { SelectBox, SelectionControls, useSelection } from '@/components/ui/selection';
 import { guessDebtor, type Debtor } from '@/lib/repayment-guess';
+import { senderFor, type ReturnSender } from '@/lib/return-senders';
 import { matchIncome } from '@/lib/income-match';
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
@@ -68,8 +69,12 @@ type Draft = ImportRow & {
 
 export function ImportClient({
   methods, categories, serverNow, entryCount, bankMethods, visionEnabled, visionLabel, aiUsage, tagList,
-  incomeAccounts, incomeSources, debtors, existingIncome,
+  incomeAccounts, incomeSources, debtors, existingIncome, merchantsOn, senders,
 }: {
+  /** The database has the merchant column (004). */
+  merchantsOn: boolean;
+  /** Who pays the owner back, by the name their bank prints (lib/return-senders). */
+  senders: ReturnSender[];
   /** Where money received can land, and what it can be filed as. */
   incomeAccounts: string[];
   incomeSources: string[];
@@ -208,8 +213,10 @@ export function ImportClient({
      can be changed in the row, and nothing is saved until Import. Also marks
      a payment the income list already holds. */
   function receivedDefaults(r: Draft): Draft {
-    const who = guessDebtor(r.remarks, debtors);
-    return { ...r, person: who ?? null, category: r.category || (who ? 'Credit Return' : '') };
+    // The owner's own answer for this name first; only then a guess at it.
+    const known = senderFor(r.merchant || r.remarks, senders);
+    const who = known ? known.person : guessDebtor(r.remarks, debtors);
+    return { ...r, person: who, category: r.category || (who ? 'Credit Return' : '') };
   }
 
   /* Which received rows the income list already has — the same sender on
@@ -439,6 +446,7 @@ export function ImportClient({
           category: r.category,
           // Tags are stored in the remarks as "[Banglore Trip]" (lib/user-tags).
           remarks: joinTags(r.remarks, r.tags),
+          ...(r.merchant ? { merchant: r.merchant } : {}),
         })),
       });
 
@@ -528,7 +536,7 @@ export function ImportClient({
       <Panel className="mb-4">
         <SectionTitle>Paste the rows</SectionTitle>
         <p className="mb-2 text-xs text-[var(--color-ink-2)]">
-          One entry per line: <code>date | amount | method | category | description</code>. Tabs and
+          One entry per line: <code>date | amount | method | category | description</code>, and if you like <code>| merchant: name</code>. Tabs and
           aligned columns work too, so a spreadsheet can be pasted straight in. Nothing is saved
           until you have read the table and pressed Import.
         </p>
@@ -940,6 +948,16 @@ export function ImportClient({
                         aria-label={`Description for the row on ${r.day}`}
                         className={cn(inputClass(), 'min-w-0 flex-1 basis-40 border-0 bg-transparent px-1 py-1 text-xs')}
                       />
+                      {merchantsOn && r.direction === 'out' ? (
+                        <input
+                          value={r.merchant}
+                          onChange={(e) => set(r.key, { merchant: e.target.value })}
+                          placeholder="Merchant"
+                          maxLength={120}
+                          aria-label={`Merchant for the row on ${r.day}`}
+                          className={cn(inputClass(), 'min-w-0 flex-1 basis-28 border-0 bg-transparent px-1 py-1 text-xs text-[var(--color-ink-2)]')}
+                        />
+                      ) : null}
                       {r.tags.map((t) => (
                         <span
                           key={t}
@@ -1050,6 +1068,8 @@ export function ImportClient({
                         >
                           <option value="__auto__">Not a repayment I know of</option>
                           <option value="__none__">Not a repayment</option>
+                          {r.person && !debtors.some((d) => d.person === r.person)
+                            ? <option value={r.person}>{r.person}</option> : null}
                           {debtors.map((d) => (
                             <option key={d.person} value={d.person}>{d.person}</option>
                           ))}

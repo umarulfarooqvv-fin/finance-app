@@ -28,6 +28,7 @@ export type EntryDraft = {
   method?: string;
   category?: string;
   remarks?: string;
+  merchant?: string;
 };
 
 export type FromReading =
@@ -95,6 +96,7 @@ export function entryFromReading(
   if (row.method) draft.method = row.method;
   if (row.category) draft.category = row.category;
   if (row.remarks) draft.remarks = row.remarks;
+  if (row.merchant) draft.merchant = row.merchant;
 
   return {
     kind: 'one',

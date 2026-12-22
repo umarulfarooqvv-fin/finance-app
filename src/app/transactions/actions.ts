@@ -3,9 +3,10 @@
 import { guardedAction, MONEY_PATHS } from '@/lib/actions';
 import { currentSnapshot } from '@/lib/views';
 import {
-  createTransaction, deleteTransaction, restoreTransaction, setVerified, updateTransaction,
+  createTransaction, deleteTransaction, restoreTransaction, setMerchant, setVerified, updateTransaction,
 } from '@/lib/transactions';
 import { validateTransaction, type TransactionInput } from '@/lib/validation';
+import { MAX_MERCHANT } from '@/lib/merchant';
 import { after } from 'next/server';
 import type { FieldErrors } from '@/lib/action-result';
 import { parsePlace, type Place } from '@/lib/place';
@@ -78,6 +79,21 @@ export const setVerifiedAction = guardedAction(
   { name: 'transaction.verify', revalidate: MONEY_PATHS },
   async (input: { id: string; verified: boolean }, ctx) =>
     setVerified(input.id, input.verified, ctx),
+);
+
+/** Who was paid, on many entries at once — a selection on Entries. '' clears it. */
+export const setMerchantAction = guardedAction(
+  {
+    name: 'transaction.merchant',
+    revalidate: MONEY_PATHS,
+    validate: (input: { ids: string[]; merchant: string }): FieldErrors | null => {
+      if (!Array.isArray(input.ids) || input.ids.length === 0) return { ids: 'Choose at least one entry.' };
+      if (input.ids.length > 1000) return { ids: 'Name at most 1,000 entries at a time.' };
+      return typeof input.merchant !== 'string' || input.merchant.length > MAX_MERCHANT
+        ? { merchant: `Keep the merchant under ${MAX_MERCHANT} characters.` } : null;
+    },
+  },
+  async (input, ctx) => setMerchant(input.ids, input.merchant, ctx),
 );
 
 /* Where an entry was spent — set after the entry itself saves, like a photo,

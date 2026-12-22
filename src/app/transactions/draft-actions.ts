@@ -10,11 +10,11 @@ import { bankMethodsFrom } from '@/lib/bank-methods';
 import { createTransaction, updateTransaction } from '@/lib/transactions';
 import { placeFromPhoto } from '@/lib/places';
 import { joinTags } from '@/lib/user-tags';
-import { entryInput, gapErrors } from '@/lib/draft-entries';
+import { entryInput, gapErrors, withRuleFor } from '@/lib/draft-entries';
 import {
   autoAddDrafts, clearAutoAdded, draftKey, fillFromRules, loadDrafts, PHOTO_SOURCE, retireRows,
 } from '@/lib/draft-auto';
-import { described, RULES_KEY, ruleErrors, ruleFor, rulesFrom, withRule } from '@/lib/category-rules';
+import { RULES_KEY, ruleErrors, rulesFrom, withRule } from '@/lib/category-rules';
 import { payeeKey } from '@/lib/payee-hint';
 import { readConfigKey, writeConfigKey } from '@/lib/config';
 import { getSnapshot } from '@/lib/snapshot';
@@ -86,10 +86,9 @@ export const addDraftEntryAction = guardedAction(
 
     // A blank category takes the owner's rule for the name, as it would have
     // had it been added by itself.
-    const rule = ruleFor(row.remarks, rulesFrom(snap.config));
-    const category = row.category || rule?.category || '';
+    const { category, remarks, merchant } = withRuleFor(row, rulesFrom(snap.config));
     const entry = entryInput({
-      amount: row.amount, method: row.method, category, remarks: described(row.remarks, rule), tags: row.tags,
+      amount: row.amount, method: row.method, category, remarks, merchant, tags: row.tags,
       ts: dateFromReading(row.day, row.time, capture.ts).ts,
     });
     const errors = gapErrors(entry, today);

@@ -165,6 +165,7 @@ export type Database = {
           place_lat: number | null;
           place_lon: number | null;
           place_name: string | null;
+          merchant: string | null;
         };
         Insert: {
           id: string;
@@ -187,6 +188,7 @@ export type Database = {
           place_lat?: number | null;
           place_lon?: number | null;
           place_name?: string | null;
+          merchant?: string | null;
         };
         Update: {
           id?: string;
@@ -209,6 +211,7 @@ export type Database = {
           place_lat?: number | null;
           place_lon?: number | null;
           place_name?: string | null;
+          merchant?: string | null;
         };
       };
     };

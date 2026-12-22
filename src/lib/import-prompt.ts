@@ -37,7 +37,7 @@ Output ONLY the lines described below — no explanation, no commentary, no mark
 
 One line per transaction, fields separated by a pipe character:
 
-DD/MM/YYYY HH:MM | amount | method | category | description
+DD/MM/YYYY HH:MM | amount | method | category | description | merchant: name
 
 Rules:
 - Copy every amount EXACTLY as shown, to the paisa. Never round.
@@ -61,6 +61,9 @@ Rules:
   Leave it EMPTY if you cannot tell. Do not guess.
 - description is what it was for, in a few plain words. Use the merchant or
   person's name if that is all there is.
+- the last column is the word "merchant:" and then who was paid — the shop,
+  company, person or UPI id — copied exactly as printed. Leave the whole
+  column out if the screenshot does not show who was paid. Do not guess.
 - Leave out anything that is not money leaving: balance figures,
   totals, rewards points, "request sent" notices.
 - If a screenshot shows the same payment twice, include it once.
@@ -73,7 +76,7 @@ description, e.g. "Dinner [Banglore Trip]". Still give each its own line and
 its own category.`;
 
 /** A worked example in exactly the shape the prompt asks for. Parsed by a test. */
-export const IMPORT_EXAMPLE = `14/09/2026 13:05 | 450.00 | Fi | Food | Hospital canteen
+export const IMPORT_EXAMPLE = `14/09/2026 13:05 | 450.00 | Fi | Food | Lunch | merchant: Hospital Canteen
 14/09/2026 | 1250.00 | Fi | Medicine | Dad hospital pharmacy
 14/09/2026 | 300.00 | Cash |  | Dad hospital parking
 15/09/2026 | 649.19 | ICICI | Personal | Minoxidil`;

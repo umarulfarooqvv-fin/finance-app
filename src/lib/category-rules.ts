@@ -86,10 +86,10 @@ export function ruleErrors(rules: CategoryRule[]): string | null {
 }
 
 /** The rule a description falls under, or null. */
-export function ruleFor(remarks: string, rules: CategoryRule[]): CategoryRule | null {
+export function ruleFor<R extends { words: string }>(remarks: string, rules: R[]): R | null {
   const text = ` ${payeeKey(remarks)} `;
   if (text.trim() === '') return null;
-  let best: { rule: CategoryRule; words: number; length: number } | null = null;
+  let best: { rule: R; words: number; length: number } | null = null;
   for (const rule of rules) {
     const key = payeeKey(rule.words);
     if (!key || !text.includes(` ${key} `)) continue;

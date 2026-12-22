@@ -103,6 +103,7 @@ export function VoiceDrafts({ drafts }: { drafts: VoiceDraft[] }) {
           ...(open.method ? { method: open.method } : {}),
           ...(open.category ? { category: open.category } : {}),
           remarks: open.remarks,
+          ...(open.merchant ? { merchant: open.merchant } : {}),
         } : null}
         note={open ? note(open) : null}
         onSaved={(id) => {

@@ -5,10 +5,13 @@ import { loadPlaces } from '@/lib/places';
 import type { DraftEntry } from '@/lib/draft-entries';
 import { autoAddedForPage, autoAddOn, loadDrafts, photoEntries, photoLinks } from '@/lib/draft-auto';
 import { PhotoEntries } from '@/components/photo-entries';
+import { MoneyInNotice } from '@/components/money-in';
+import { moneyInAccounts, peopleOf } from '@/lib/money-in-view';
 import { after } from 'next/server';
 import { smsForPage, sweepSms } from '@/lib/sms-inbox';
 import { DraftEntries } from './draft-entries';
 import { photoNoticesForPage } from '@/lib/photo-check';
+import { merchantsUsed } from '@/lib/merchant';
 import { tagNames } from '@/lib/tag-summary';
 import { getSnapshot } from '@/lib/snapshot';
 import { PhotoCorrections } from '@/components/photo-corrections';
@@ -119,6 +122,7 @@ export default async function TransactionsPage({
         method: t.method,
         category: t.category,
         remarks: t.remarks,
+        merchant: t.merchant ?? '',
         tags: t.userTags,
         source: t.source,
         kind: t.kind,
@@ -141,6 +145,7 @@ export default async function TransactionsPage({
     .reverse();
 
   const tagList = tagNames(snap);
+  const merchants = snap.merchants ? merchantsUsed(snap.transactions).map((m) => m.name) : null;
 
   const totalShown = round2(matched.reduce((a, t) => a + (t.amount ?? 0), 0));
   const spendShown = round2(matched.filter(isSpend).reduce((a, t) => a + (t.amount ?? 0), 0));
@@ -156,6 +161,8 @@ export default async function TransactionsPage({
 
       <PhotoEntries {...fromPhotos} sms={sms} />
 
+      <MoneyInNotice {...sms.moneyIn} accounts={moneyInAccounts(sms.moneyIn.held, snap)} people={peopleOf(sms.moneyIn.held, snap)} />
+
       <DraftEntries drafts={drafts} defaultTs={nowIST()} auto={autoAddOn()} stale={stale} />
 
       {/* Search, filters and New entry live INSIDE this panel now, in a bar
@@ -168,6 +175,7 @@ export default async function TransactionsPage({
           <TransactionsClient
             groups={dayGroups}
             tagList={tagList}
+            merchants={merchants}
             matchedIds={matched.filter((t) => !t.deleted).slice(0, 1000).map((t) => t.id)}
             defaultTs={nowIST()}
             nowIso={now}
@@ -176,6 +184,7 @@ export default async function TransactionsPage({
                 <FilterBar
                   months={months}
                   tags={tagList}
+                  merchants={merchants}
                   initial={{
                     q: sp['q'] as string | undefined,
                     month: f.month,
@@ -183,6 +192,7 @@ export default async function TransactionsPage({
                     category: f.category,
                     method: f.method,
                     tag: f.tag,
+                    merchant: f.merchant,
                     from: f.from,
                     to: f.to,
                     min: sp['min'] as string | undefined,

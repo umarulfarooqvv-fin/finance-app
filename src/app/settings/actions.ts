@@ -4,6 +4,8 @@ import { guardedAction, MONEY_PATHS } from '@/lib/actions';
 import { writeConfigKey } from '@/lib/config';
 import { ALL_METHODS } from '@/lib/types';
 import { RULES_KEY, ruleErrors, type CategoryRule } from '@/lib/category-rules';
+import { senderErrors, type ReturnSender } from '@/lib/return-senders';
+import { saveSenders } from '@/lib/sms-inbox';
 import { fillFromRules } from '@/lib/draft-auto';
 import type { FieldErrors } from '@/lib/action-result';
 import { currentSnapshot } from '@/lib/views';
@@ -119,4 +121,18 @@ export const saveCategoryRulesAction = guardedAction(
     await writeConfigKey(RULES_KEY, clean);
     return { saved: clean.length, filled: await fillFromRules(clean, ctx) };
   },
+);
+
+/** Who pays the owner back, by the name their bank prints (lib/return-senders). */
+export const saveReturnSendersAction = guardedAction(
+  {
+    name: 'settings.return-senders.save',
+    revalidate: [...REVALIDATE, '/income'],
+    validate: (input: { senders: ReturnSender[] }): FieldErrors | null => {
+      if (!Array.isArray(input.senders)) return { senders: 'Nothing to save.' };
+      const problem = senderErrors(input.senders);
+      return problem ? { senders: problem } : null;
+    },
+  },
+  async (input, ctx) => saveSenders(input.senders, ctx),
 );

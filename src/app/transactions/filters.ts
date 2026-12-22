@@ -2,6 +2,7 @@ import type { Transaction } from '@/lib/types';
 import { monthKey } from '@/lib/time';
 import { looseIncludes } from '@/lib/search-text';
 import { entryTags } from '@/lib/analytics';
+import { sameMerchant } from '@/lib/merchant';
 import { tagKey } from '@/lib/user-tags';
 
 /* ===========================================================================
@@ -29,6 +30,8 @@ export type Filters = {
   method: string[];
   /** Chosen tags (lib/user-tags). Empty means any; several mean any OF those. */
   tag: string[];
+  /** Chosen merchants (lib/merchant). Empty means any; several mean any OF those. */
+  merchant: string[];
   /** An inclusive span of days, "YYYY-MM-DD" — a trip, a hospital week. */
   from: string;
   to: string;
@@ -78,6 +81,7 @@ export function readFilters(sp: RawParams): Filters {
     category: list(sp['cat']),
     method: list(sp['method']),
     tag: list(sp['tag']),
+    merchant: list(sp['merchant']),
     from: DAY_RE.test(str(sp['from'])) ? str(sp['from']) : '',
     to: DAY_RE.test(str(sp['to'])) ? str(sp['to']) : '',
     min: bound(sp['min']),
@@ -92,7 +96,7 @@ export function readFilters(sp: RawParams): Filters {
 export function isNarrowed(f: Filters): boolean {
   return Boolean(
     f.q || f.month || f.day || f.category.length > 0 || f.method.length > 0
-    || f.tag.length > 0 || f.from || f.to
+    || f.tag.length > 0 || f.merchant.length > 0 || f.from || f.to
     || f.min !== null || f.max !== null,
   );
 }
@@ -100,7 +104,7 @@ export function isNarrowed(f: Filters): boolean {
 /**
  * Does this row match what was typed?
  *
- * Text matches the remarks, category and method. A query that is a NUMBER also
+ * Text matches the remarks, merchant, category and method. A query that is a NUMBER also
  * matches the amount — typing "649" to find a charge you remember the price of
  * is the obvious thing to try, and before this it silently found nothing.
  *
@@ -110,7 +114,7 @@ export function isNarrowed(f: Filters): boolean {
  */
 function matchesText(t: Transaction, q: string): boolean {
   // Tags too, so typing an occasion's name finds everything filed under it.
-  if (looseIncludes(`${t.remarks} ${t.category} ${t.method} ${entryTags(t).join(' ')}`, q)) return true;
+  if (looseIncludes(`${t.remarks} ${t.merchant ?? ''} ${t.category} ${t.method} ${entryTags(t).join(' ')}`, q)) return true;
 
   const digits = q.replace(/[,\s₹]/g, '');
   if (!/^\d+(\.\d+)?$/.test(digits)) return false;
@@ -144,6 +148,8 @@ export function applyFilters(
       const mine = new Set(entryTags(t).map(tagKey));
       if (!f.tag.some((x) => mine.has(tagKey(x)))) return false;
     }
+
+    if (f.merchant.length > 0 && !f.merchant.some((m) => sameMerchant(m, t.merchant ?? ''))) return false;
 
     // A span of days, for a period that is not a calendar month. Either end
     // may be open; both apply alongside a month, as a narrowing of it.

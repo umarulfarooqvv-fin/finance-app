@@ -30,7 +30,8 @@ src/
   proxy.ts        PIN lock (see the rules below — it must import nothing)
 db/
   schema.sql      tables, unchanged from v2
-  migrations/     001_integrity.sql — constraints, indexes, audit, RLS
+  migrations/     001_integrity.sql — constraints, indexes, audit, RLS;
+                  003 places, 004 merchant (each optional until run)
 tests/            vitest; stubs/ aliases `server-only`, integration/ is opt-in
 scripts/          sheet sync, type generation, the privacy build gate
 ```
@@ -455,6 +456,34 @@ Automatic is acceptable only because it is never silent; keep it that way.
 
 Audio never leaves the device — transcription is the Web Speech API on the
 phone, and only the transcript is sent.
+
+**Money coming in is read too** (the same `/api/sms`; a second Message
+automation for "credited"). `readBankSms` marks it `direction: 'in'`; anything
+that also says debited is a payment OUT, and a refund, a card-bill receipt or
+a transfer reaching its beneficiary is refused. After the same wait
+`lib/money-in` (pure) decides: a sender named in `return_senders`
+(`lib/return-senders`, `app_config`; Settings → "Who pays you back", or
+"Always" on a held payment) → INCOME "Credit Return" plus `assignRepayment`,
+listed on Today, Entries and Income until OK; already on the income list →
+matched, **each recorded payment answering for one SMS only**; anything else →
+held and asked about, never guessed. A sender with no person is never
+recorded. `/import` uses the same list before `guessDebtor`.
+
+## Merchant — who was paid
+
+`merchant` on `transactions` (`db/migrations/004_merchant.sql`, `lib/merchant`),
+apart from the remarks, which say what it was for. Never money. IN the
+snapshot, but the app works without the column: `loadTransactions` catches
+that one error, reads without it and sets `snap.merchants = false`, which
+hides the field everywhere; it looks again after 5 minutes. A create whose
+column is missing saves the entry without it; an edit that does not mention
+the merchant leaves it alone (`undefined` ≠ `''`). Typed, or read from a bank
+SMS, a Google Pay or bank statement, a labelled last column in a paste
+("merchant: name" — never by position, since a description may hold a pipe),
+or a Shortcut's `merchant` field; never guessed, and not part of an entry's
+id. Filter `merchant=` compares by `payeeKey`; category rules and hints look
+at the merchant first. Selected entries can be named at once
+(`setMerchantAction`, which keeps the verified tick).
 
 ## Places — where each entry was spent
 

@@ -39,6 +39,8 @@ export type VoiceDraft = {
   method: string | null;
   category: string | null;
   remarks: string;
+  /** Who was paid, when an assistant said. */
+  merchant?: string;
   /** Fields the reader could not settle, for the form to flag. */
   uncertain: string[];
 };

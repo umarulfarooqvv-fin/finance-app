@@ -8,6 +8,7 @@ import { parseImport } from '@/lib/import-parse';
 import { payeeHint, type PayeeHint } from '@/lib/payee-hint';
 import { createTransaction, idFromKey, updateTransaction } from '@/lib/transactions';
 import { described, ruleFor, rulesFrom, type CategoryRule } from '@/lib/category-rules';
+import { payeeOf } from '@/lib/merchant';
 import { joinTags } from '@/lib/user-tags';
 import { loadPlaces, placeFromPhoto, type PlaceMap } from '@/lib/places';
 import { getSnapshot, invalidateSnapshot } from '@/lib/snapshot';
@@ -210,6 +211,8 @@ export async function autoAddedForPage(): Promise<AutoAdded[]> {
 
 export type PhotoEntryRow = {
   id: string; ts: string; amount: number; method: string; category: string; remarks: string;
+  /** Who was paid, or the description when that is all there is — what a rule is saved for. */
+  payee: string;
   /** The capture it was read off — what to look at to decide a category. */
   photo: string | null;
   /** Where it was spent, from the entry or else from its photo. */
@@ -255,6 +258,7 @@ export async function photoLinks(
 
 const strip = (links: PhotoLinks, ruled: Map<string, string>, all?: Transaction[]) => (t: Transaction): PhotoEntryRow => ({
   id: t.id, ts: t.ts!, amount: t.amount ?? 0, method: t.method, category: t.category, remarks: t.remarks,
+  payee: payeeOf(t),
   photo: links.photos[t.id] ?? null, place: links.places[t.id] ?? null,
   hint: all ? payeeHint(t, all) : null,
   rule: ruled.get(t.id) ?? null,
@@ -296,7 +300,7 @@ export async function fillFromRules(rules: CategoryRule[], ctx: Actor): Promise<
   const filled: { tx: string; rule: string }[] = [];
   for (const t of needingDetail(snap.transactions, AUTO_SOURCES)) {
     if (t.category.trim()) continue;
-    const rule = ruleFor(t.remarks, rules);
+    const rule = (t.merchant ? ruleFor(t.merchant, rules) : null) ?? ruleFor(t.remarks, rules);
     if (!rule) continue;
     const next = {
       amount: t.amount, ts: t.ts!, method: t.method, category: rule.category,

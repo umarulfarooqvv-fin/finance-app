@@ -13,6 +13,8 @@ import { EditEntryButton } from '@/components/entry/entry-editor';
 import { TagChips } from '@/components/entry/tag-input';
 import { PhotoCorrections } from '@/components/photo-corrections';
 import { PhotoEntries } from '@/components/photo-entries';
+import { MoneyInNotice } from '@/components/money-in';
+import { moneyInAccounts, peopleOf } from '@/lib/money-in-view';
 import { autoAddedForPage, photoEntries, photoLinks } from '@/lib/draft-auto';
 import { billPayers } from '@/lib/bill-pay';
 import { MarkBillPaid } from '@/components/mark-bill-paid';
@@ -119,6 +121,8 @@ export default async function TodayPage({
 
       {/* And entries made from photos without being asked. */}
       <PhotoEntries {...photoEntries(snap, autoAdded, links)} sms={sms} />
+
+      <MoneyInNotice {...sms.moneyIn} accounts={moneyInAccounts(sms.moneyIn.held, snap)} people={peopleOf(sms.moneyIn.held, snap)} />
 
       {empty ? (
         <Panel>

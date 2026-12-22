@@ -1,6 +1,7 @@
 import 'server-only';
 import { classify } from '@/lib/classify';
 import { splitTags } from '@/lib/user-tags';
+import { isMissingMerchant } from '@/lib/merchant';
 import { round2 } from '@/lib/money';
 import { DEFAULT_ACCOUNTS, DEFAULT_CARDS } from '@/lib/defaults';
 import { nowIST } from '@/lib/time';
@@ -87,6 +88,7 @@ function toTransaction(r: Row): Transaction {
     method,
     category,
     remarks,
+    ...(str(r['merchant']).trim() ? { merchant: str(r['merchant']).trim() } : {}),
     userTags,
     kind: cls.kind,
     cardAffected: cls.cardAffected,
@@ -202,10 +204,30 @@ async function loadFresh(): Promise<Snapshot> {
   return loadSnapshot(version, txCount, incCount);
 }
 
+/* The merchant column arrives with db/migrations/004_merchant.sql. Before it
+   is run, asking for it fails the whole query — so that one failure is caught,
+   the rows are read without it, and `merchants: false` hides the field. Looked
+   for again after a few minutes, so running the migration needs no restart. */
+const LOOK_AGAIN_MS = 5 * 60_000;
+let merchantMissingAt = 0;
+
+async function loadTransactions(expected: number | null) {
+  // id breaks ties on ts, so parallel pages can neither overlap nor skip.
+  const read = (columns: string) => selectAllParallel('transactions', { select: columns, order: 'ts.asc,id.asc' }, expected);
+  if (Date.now() - merchantMissingAt > LOOK_AGAIN_MS) {
+    try {
+      return { rows: await read(`${TX_COLUMNS},merchant`), merchants: true };
+    } catch (err) {
+      if (!isMissingMerchant(err)) throw err;
+      merchantMissingAt = Date.now();
+    }
+  }
+  return { rows: await read(TX_COLUMNS), merchants: false };
+}
+
 async function loadSnapshot(version: number, txCount: number | null, incCount: number | null): Promise<Snapshot> {
-  const [txRows, incRows, cfgRows] = await Promise.all([
-    // id breaks ties on ts, so parallel pages can neither overlap nor skip.
-    selectAllParallel('transactions', { select: TX_COLUMNS, order: 'ts.asc,id.asc' }, txCount),
+  const [{ rows: txRows, merchants }, incRows, cfgRows] = await Promise.all([
+    loadTransactions(txCount),
     selectAllParallel('income', { select: INCOME_COLUMNS, order: 'ts.asc,id.asc' }, incCount),
     select('app_config'),
   ]);
@@ -221,6 +243,7 @@ async function loadSnapshot(version: number, txCount: number | null, incCount: n
     cards: mergeCards(config['cards']),
     accounts: mergeAccounts(config['accounts']),
     config,
+    merchants,
     version,
     loadedAt: nowIST(),
   };

@@ -31,6 +31,7 @@ export type InitialFilters = {
   category: string[];
   method: string[];
   tag: string[];
+  merchant: string[];
   from: string;
   to: string;
   min?: string;
@@ -59,11 +60,13 @@ const without = (values: string[], drop: string): string | undefined =>
   asParam(values.filter((v) => v !== drop));
 
 export function FilterBar({
-  months, tags, initial, narrowed, matched, total, spend,
+  months, tags, merchants, initial, narrowed, matched, total, spend,
 }: {
   months: string[];
   /** Tags in use, most used first. */
   tags: string[];
+  /** Merchants in use, most used first; null when the database has no merchant column yet. */
+  merchants: string[] | null;
   initial: InitialFilters;
   narrowed: boolean;
   matched: number;
@@ -119,6 +122,9 @@ export function FilterBar({
   }
   for (const t of initial.tag) {
     chips.push({ key: `tag-${t}`, label: <># {t}</>, clear: { tag: without(initial.tag, t) } });
+  }
+  for (const m of initial.merchant) {
+    chips.push({ key: `merchant-${m}`, label: `at ${m}`, clear: { merchant: without(initial.merchant, m) } });
   }
   if (initial.from || initial.to) {
     chips.push({
@@ -198,7 +204,7 @@ export function FilterBar({
           ))}
           <button
             type="button"
-            onClick={() => set({ q: undefined, month: undefined, day: undefined, cat: undefined, method: undefined, tag: undefined, from: undefined, to: undefined, min: undefined, max: undefined })}
+            onClick={() => set({ q: undefined, month: undefined, day: undefined, cat: undefined, method: undefined, tag: undefined, merchant: undefined, from: undefined, to: undefined, min: undefined, max: undefined })}
             className="px-1.5 text-[11px] font-medium text-[var(--color-accent)]"
           >
             Clear all
@@ -298,6 +304,21 @@ export function FilterBar({
             </option>
             {tags.filter((t) => !initial.tag.includes(t)).map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
+
+          {merchants ? (
+            <select
+              aria-label="Merchant"
+              value=""
+              onChange={(e) => e.target.value && set({ merchant: withValue(initial.merchant, e.target.value) })}
+              className={cn(compact, 'col-span-2')}
+              disabled={merchants.length === 0}
+            >
+              <option value="">
+                {merchants.length === 0 ? 'No merchants yet' : initial.merchant.length > 0 ? '+ Merchant' : 'Any merchant'}
+              </option>
+              {merchants.filter((m) => !initial.merchant.includes(m)).map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+          ) : null}
 
           <span className="flex min-w-0 items-center gap-1">
             <input

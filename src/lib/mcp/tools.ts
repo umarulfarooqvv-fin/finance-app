@@ -1,6 +1,7 @@
 import 'server-only';
 import { sanitise } from '@/lib/ai/parse-entry';
 import { buildTools } from '@/lib/ai/tools';
+import { normaliseMerchant } from '@/lib/merchant';
 import { logEvent } from '@/lib/supabase';
 import { addDays, dayOf, type Instant } from '@/lib/time';
 import { ALL_CATEGORIES, ALL_METHODS, type Snapshot } from '@/lib/types';
@@ -68,6 +69,7 @@ export async function makeDraft(args: Record<string, unknown>, by: string, now: 
   });
   if (!read.amount) throw new ToolError('The amount must be more than zero, in rupees, with at most two decimals.');
   const ts = draftMoment(text('date') || undefined, text('time') || undefined, now);
+  const merchant = normaliseMerchant(text('merchant'));
   const heard = text('said').slice(0, 300) || summarise(read);
   // The same thing sent twice within the hour is a retry, not a second coffee.
   const key = JSON.stringify([
@@ -78,6 +80,7 @@ export async function makeDraft(args: Record<string, unknown>, by: string, now: 
     id: `ai-${digest.slice(0, 24)}`,
     ts, via: 'assistant', by, heard,
     amount: read.amount, method: read.method, category: read.category, remarks: read.remarks, uncertain: read.uncertain,
+    ...(merchant ? { merchant } : {}),
   };
 }
 
@@ -98,6 +101,7 @@ function draftTool(by: string, now: Instant): McpTool {
         paid_from: { type: 'string', description: 'The card or account that paid, exactly as listed' },
         category: { type: 'string', description: 'Exactly as listed' },
         remarks: { type: 'string', description: 'What it was for, short: "lunch with Anas"' },
+        merchant: { type: 'string', description: 'The shop or person who was paid, only if the user named one' },
         date: { type: 'string', pattern: DAY_PATTERN, description: 'The day in India as YYYY-MM-DD; leave out for now' },
         time: { type: 'string', pattern: '^\\d{2}:\\d{2}$', description: 'The time in India as HH:MM, only if the user gave one' },
         said: { type: 'string', description: 'The user’s own words, so they can check the draft against them' },
@@ -115,7 +119,7 @@ function draftTool(by: string, now: Instant): McpTool {
       await logEvent('mcp.draft', { id: draft.id, by, amount: draft.amount });
       return JSON.stringify({
         status: 'waiting in the Inbox — not saved as an entry until the owner adds it',
-        draft: { when: draft.ts, amount: draft.amount, paidFrom: draft.method, category: draft.category, remarks: draft.remarks },
+        draft: { when: draft.ts, amount: draft.amount, paidFrom: draft.method, category: draft.category, remarks: draft.remarks, ...(draft.merchant ? { merchant: draft.merchant } : {}) },
         leftBlank: [draft.method ? '' : 'paid_from', draft.category ? '' : 'category'].filter(Boolean),
       });
     },

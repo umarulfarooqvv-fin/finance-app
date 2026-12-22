@@ -4,6 +4,7 @@ import { classify } from '@/lib/classify';
 import { parseUserAmount } from '@/lib/money';
 import { insert, logEvent, select, update } from '@/lib/supabase';
 import { nowIST } from '@/lib/time';
+import { isMissingMerchant, MERCHANT_MISSING, normaliseMerchant } from '@/lib/merchant';
 import type { TransactionInput } from '@/lib/validation';
 import type { Tables, TablesInsert } from '@/types/database';
 
@@ -56,6 +57,7 @@ export function buildRow(
   const method = input.method.trim();
   const category = input.category.trim();
   const remarks = (input.remarks ?? '').trim();
+  const merchant = normaliseMerchant(input.merchant);
   const cls = classify({ method, category, remarks });
 
   return {
@@ -65,6 +67,8 @@ export function buildRow(
     method,
     category,
     remarks,
+    // Only when there is one: naming the column fails before migration 004.
+    ...(merchant ? { merchant } : {}),
     // Derived server-side, never accepted from the caller.
     kind: cls.kind,
     card_affected: cls.cardAffected,
@@ -89,7 +93,19 @@ function auditable(row: Partial<TransactionRow> | Partial<NewTransactionRow> | n
   return {
     ts: row.ts, amount: row.amount, method: row.method,
     category: row.category, remarks: row.remarks, deleted: row.deleted,
+    ...(row.merchant ? { merchant: row.merchant } : {}),
   };
+}
+
+/** Save a new row. A merchant with nowhere to go (004 not run) must not cost the entry. */
+export async function insertEntry(row: NewTransactionRow): Promise<void> {
+  try {
+    await insert('transactions', [row], { upsert: true });
+  } catch (err) {
+    if (!row.merchant || !isMissingMerchant(err)) throw err;
+    const { merchant: _dropped, ...rest } = row;
+    await insert('transactions', [rest], { upsert: true });
+  }
 }
 
 export type CreateResult = { id: string; duplicate: boolean };
@@ -108,12 +124,12 @@ export async function createTransaction(
   if (existing) return { id, duplicate: true };
 
   const row = buildRow(input, id, source);
-  await insert('transactions', [row], { upsert: true });
+  await insertEntry(row);
   await logEvent('transaction.create', { id, by: ctx.actor, via: ctx.via, after: auditable(row) });
   return { id, duplicate: false };
 }
 
-export type EditableFields = Pick<TransactionInput, 'amount' | 'method' | 'category' | 'remarks' | 'ts'>;
+export type EditableFields = Pick<TransactionInput, 'amount' | 'method' | 'category' | 'remarks' | 'ts' | 'merchant'>;
 
 export async function updateTransaction(
   id: string,
@@ -129,13 +145,16 @@ export async function updateTransaction(
   // `source` is nullable in the schema; an edit keeps the original provenance
   // and falls back to 'app' only if history never recorded one.
   const next = buildRow(input, id, before.source ?? 'app');
+  // Not mentioned = left alone, so a caller that knows nothing of merchants cannot wipe one.
+  const merchant = input.merchant === undefined ? undefined : normaliseMerchant(input.merchant) || null;
 
-  await update('transactions', { id: `eq.${id}` }, {
+  const write = update('transactions', { id: `eq.${id}` }, {
     ts: next.ts,
     amount: next.amount,
     method: next.method,
     category: next.category,
     remarks: next.remarks,
+    ...(merchant === undefined ? {} : { merchant }),
     kind: next.kind,
     card_affected: next.card_affected,
     card_direction: next.card_direction,
@@ -145,10 +164,11 @@ export async function updateTransaction(
     // statement, so the tick is cleared rather than silently carried over.
     verified: false,
   });
+  await write.catch((err: unknown) => { throw isMissingMerchant(err) ? new Error(MERCHANT_MISSING) : err; });
 
   await logEvent('transaction.update', {
     id, by: ctx.actor, via: ctx.via,
-    before: auditable(before), after: auditable(next),
+    before: auditable(before), after: auditable({ ...next, merchant: merchant === undefined ? before.merchant : merchant }),
   });
   return { id };
 }
@@ -272,4 +292,36 @@ export async function retimeTransaction(
   await update('transactions', { id: `eq.${id}` }, { ts, verified: false, updated_by: ctx.actor });
   await logEvent('transaction.retime', { id, from: before.ts, to: ts, by: ctx.actor, via: ctx.via });
   return { id, from: before.ts ?? '', to: ts };
+}
+
+/* ===========================================================================
+   Naming who was paid on many entries at once.
+
+   Only the merchant changes, so — like a tag — an entry matched against a
+   statement stays matched. What each one said before is in the audit line.
+   =========================================================================== */
+
+export async function setMerchant(ids: string[], raw: string, ctx: Actor): Promise<{ changed: number }> {
+  const merchant = normaliseMerchant(raw) || null;
+  const before: Record<string, string | null> = {};
+  try {
+    const unique = [...new Set(ids)];
+    // Batches small enough for a URL.
+    for (let i = 0; i < unique.length; i += 80) {
+      const list = `in.(${unique.slice(i, i + 80).map((id) => `"${id.replace(/"/g, '')}"`).join(',')})`;
+      const rows = await select('transactions', { filters: { id: list, deleted: 'eq.false' }, select: 'id,merchant' });
+      const changing = rows.filter((r) => (r.merchant ?? null) !== merchant);
+      if (changing.length === 0) continue;
+      await update('transactions', { id: `in.(${changing.map((r) => `"${r.id.replace(/"/g, '')}"`).join(',')})` }, {
+        merchant, updated_by: ctx.actor,
+      });
+      for (const r of changing) before[r.id] = r.merchant ?? null;
+    }
+  } catch (err) {
+    throw isMissingMerchant(err) ? new Error(MERCHANT_MISSING) : err;
+  } finally {
+    const changed = Object.keys(before).length;
+    if (changed) await logEvent('merchant.set', { merchant, changed, before, by: ctx.actor, via: ctx.via });
+  }
+  return { changed: Object.keys(before).length };
 }

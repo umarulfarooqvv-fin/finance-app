@@ -119,6 +119,8 @@ export function parseFederalStatement(text: string): BankStatement {
 export type RowReading = {
   /** A short description for the remarks. */
   label: string;
+  /** The UPI id on the other side, when the line prints one. */
+  payee?: string;
   /** Suggested category (spend) or income source (money in). */
   category: string;
   /** Not spending or income — left unticked, with this as the reason. */
@@ -143,7 +145,7 @@ export function readBankRow(row: BankRow, opts: { selfUpi?: RegExp; salaryFrom?:
   const P = p.toUpperCase();
   const handle = vpa(p);
   const r = (label: string, category = '', skip: string | null = null, hint: string | null = null): RowReading =>
-    ({ label, category, skip, hint });
+    ({ label, category, skip, hint, ...(handle && !skip && label.includes(handle) ? { payee: handle } : {}) });
 
   if (P.startsWith('IFN/')) return r('Fi auto-save', '', 'Saved into your own deposit — not spending');
   if (P.startsWith('DR. TRAN FOR FUNDING')) return r('Fixed deposit opened', '', 'Moved into your own fixed deposit');
